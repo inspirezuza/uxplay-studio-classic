@@ -80,6 +80,25 @@ function Invoke-Native {
     }
 }
 
+function Get-GitRefLabel {
+    $branchOutput = @(& git -C $projectRoot branch --show-current)
+    $branch = [string]($branchOutput | Select-Object -First 1)
+    if (-not [string]::IsNullOrWhiteSpace($branch)) {
+        return $branch.Trim()
+    }
+
+    $tagOutput = @(& git -C $projectRoot tag --points-at HEAD)
+    $tag = [string]($tagOutput |
+        Where-Object { $_ -like "v*" } |
+        Sort-Object |
+        Select-Object -First 1)
+    if (-not [string]::IsNullOrWhiteSpace($tag)) {
+        return "tag/$($tag.Trim())"
+    }
+
+    return "detached"
+}
+
 function Assert-Msys2 {
     $pacman = Join-Path $MsysRoot "usr\bin\pacman.exe"
     if (-not (Test-Path -LiteralPath $pacman)) {
@@ -343,7 +362,7 @@ function Write-BuildManifest {
     $manifest = [ordered]@{
         generatedAtUtc = [DateTime]::UtcNow.ToString("o")
         architecture = $Architecture
-        branch = (& git -C $projectRoot branch --show-current).Trim()
+        branch = Get-GitRefLabel
         commit = (& git -C $projectRoot rev-parse HEAD).Trim()
         libuxplayCommit = (Get-Content -Raw -LiteralPath (
             Join-Path $projectRoot "libuxplay\UPSTREAM_COMMIT"
