@@ -54,6 +54,7 @@ private:
     void startReceiver();
     void stopReceiver();
     void restartReceiver();
+    void resyncVideo();
     void toggleReceiver();
     void handleStateChanged(ReceiverState state);
     void handleReceiverEvent(const ReceiverEvent &event);

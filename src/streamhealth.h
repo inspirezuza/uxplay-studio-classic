@@ -31,6 +31,7 @@ public:
     Action sessionResumed(qint64 nowMs);
     void devicePaused(qint64 nowMs);
     void deviceResumed(qint64 nowMs);
+    void resyncStarted(qint64 nowMs);
     Action tick(qint64 nowMs);
     void rendererRefreshFailed();
 

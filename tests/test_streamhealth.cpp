@@ -115,6 +115,19 @@ private slots:
         QCOMPARE(monitor.health(deadline), StreamHealthMonitor::Health::Reconnecting);
         QCOMPARE(monitor.tick(deadline + 10000), StreamHealthMonitor::Action::None);
     }
+
+    void manualResyncWaitsForAFrameThenReturnsLive() {
+        StreamHealthMonitor monitor;
+        monitor.setMirroring(true, 0);
+        monitor.frameReceived(100);
+
+        monitor.resyncStarted(200);
+        QCOMPARE(monitor.health(200), StreamHealthMonitor::Health::Restoring);
+        monitor.frameReceived(300);
+        QCOMPARE(monitor.health(300), StreamHealthMonitor::Health::Live);
+        QCOMPARE(monitor.tick(300 + StreamHealthMonitor::StaleFrameThresholdMs - 1),
+                 StreamHealthMonitor::Action::None);
+    }
 };
 
 QTEST_APPLESS_MAIN(StreamHealthTest)

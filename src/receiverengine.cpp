@@ -83,6 +83,13 @@ bool ReceiverEngine::recoverVideoOutput() {
     return uxplay_recover_video_window(static_cast<uintptr_t>(m_videoWindow)) != 0;
 }
 
+bool ReceiverEngine::resyncVideo() {
+    if (state() != ReceiverState::Mirroring || !isRunning()) {
+        return false;
+    }
+    return uxplay_request_video_resync() != 0;
+}
+
 void ReceiverEngine::launchWorker() {
     if (isRunning() || !m_videoWindow) {
         return;

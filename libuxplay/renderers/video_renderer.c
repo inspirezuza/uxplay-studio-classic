@@ -161,7 +161,9 @@ static bool attach_embedded_window(GstElement *video_sink) {
 }
 
 bool video_renderer_recover_window(uintptr_t window_handle) {
-    embedded_window_handle = window_handle;
+    if (window_handle) {
+        embedded_window_handle = window_handle;
+    }
     if (!renderer || !renderer->pipeline || !renderer->video_sink ||
         !embedded_window_handle) {
         return false;

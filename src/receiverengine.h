@@ -21,6 +21,7 @@ public:
     void stop();
     void restart(const ReceiverConfig &config, quintptr videoWindow, const QString &bleStatusPath);
     bool recoverVideoOutput();
+    bool resyncVideo();
 
 signals:
     void stateChanged(ReceiverState state);

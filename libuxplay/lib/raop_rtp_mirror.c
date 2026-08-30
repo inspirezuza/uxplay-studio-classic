@@ -23,6 +23,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #ifdef _WIN32
 #include <winsock2.h>
 #else
@@ -54,6 +55,14 @@
 
 #define SECOND_IN_NSECS 1000000000UL
 #define SEC SECOND_IN_NSECS
+
+static atomic_bool video_resync_requested = ATOMIC_VAR_INIT(false);
+
+void
+raop_rtp_mirror_request_resync(void)
+{
+    atomic_store(&video_resync_requested, true);
+}
 
 /* for MacOS, where SOL_TCP and TCP_KEEPIDLE are not defined */
 #if !defined(SOL_TCP) && defined(IPPROTO_TCP)
@@ -204,7 +213,9 @@ raop_rtp_mirror_thread(void *arg)
     const char h265[] = "h265";
     bool unsupported_codec = false;
     bool video_stream_suspended = false;
-    mirror_resume_gate_t resume_gate = {false};
+    /* A new decoder has no reference picture yet. Waiting for the first IDR
+     * avoids block corruption when an iPad begins with predictive frames. */
+    mirror_resume_gate_t resume_gate = {true};
     bool first_packet = true;
     
     while (1) {
@@ -395,6 +406,16 @@ raop_rtp_mirror_thread(void *arg)
             switch (packet[4]) {
             case  0x00: {
                 // Normal video data (VCL NAL)
+
+                if (atomic_exchange(&video_resync_requested, false)) {
+                    mirror_resume_gate_begin(&resume_gate);
+                    logger_log(raop_rtp_mirror->logger, LOGGER_INFO,
+                               "Resetting the video decoder and waiting for a clean keyframe");
+                    if (raop_rtp_mirror->callbacks.video_resume) {
+                        raop_rtp_mirror->callbacks.video_resume(
+                            raop_rtp_mirror->callbacks.cls);
+                    }
+                }
 
                 /* After an iPad display wakes, predictive frames can arrive before
                  * a clean decoder reference exists. Never feed those frames into

@@ -91,6 +91,18 @@ StreamHealthMonitor::Action StreamHealthMonitor::tick(qint64 nowMs) {
     return Action::None;
 }
 
+void StreamHealthMonitor::resyncStarted(qint64 nowMs) {
+    if (!m_mirroring) {
+        return;
+    }
+    m_locked = false;
+    m_devicePaused = false;
+    m_restoring = true;
+    m_deviceResuming = false;
+    m_restartIssued = false;
+    m_resumeStartedMs = nowMs;
+}
+
 void StreamHealthMonitor::rendererRefreshFailed() {
     if (!m_mirroring) {
         return;

@@ -6,6 +6,18 @@ class MirrorRecoveryTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void initialConnectionWaitsForFirstKeyframe() {
+        mirror_resume_gate_t gate {true};
+        const uint8_t deltaFrame[] {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+        const uint8_t keyframe[] {0x00, 0x00, 0x00, 0x00, 0x00, 0x10};
+
+        QVERIFY(!mirror_resume_gate_should_forward(
+            &gate, deltaFrame, sizeof(deltaFrame)));
+        QVERIFY(mirror_resume_gate_should_forward(
+            &gate, keyframe, sizeof(keyframe)));
+        QVERIFY(!gate.awaiting_keyframe);
+    }
+
     void forwardsNormallyUntilResumeGateStarts() {
         mirror_resume_gate_t gate {false};
         const uint8_t deltaFrame[] {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};

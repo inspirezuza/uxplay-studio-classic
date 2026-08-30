@@ -119,7 +119,7 @@ MainWindow::MainWindow(QWidget *parent, bool autoStart)
     if (!m_wtsNotificationsRegistered) {
         appendActivity(
             QStringLiteral("Recovery"),
-            QStringLiteral("Windows lock notifications are unavailable; use Reconnect now if video goes black."));
+            QStringLiteral("Windows lock notifications are unavailable; use Resync video if the picture freezes."));
     }
 #endif
 
@@ -283,10 +283,12 @@ QWidget *MainWindow::createPlayerPage() {
     auto *hint = mutedLabel(QStringLiteral("F11 fullscreen · Esc to return"), m_playerControls);
     controls->addWidget(hint);
     controls->addStretch();
-    auto *restart = new QPushButton(QStringLiteral("Restart receiver"), m_playerControls);
-    restart->setObjectName(QStringLiteral("secondaryButton"));
-    connect(restart, &QPushButton::clicked, this, &MainWindow::restartReceiver);
-    controls->addWidget(restart);
+    auto *resync = new QPushButton(QStringLiteral("Resync video"), m_playerControls);
+    resync->setObjectName(QStringLiteral("resyncVideoButton"));
+    resync->setToolTip(
+        QStringLiteral("Reset the decoder and wait for a clean keyframe without disconnecting AirPlay."));
+    connect(resync, &QPushButton::clicked, this, &MainWindow::resyncVideo);
+    controls->addWidget(resync);
     m_fullscreenButton = new QPushButton(QStringLiteral("Fullscreen"), m_playerControls);
     m_fullscreenButton->setObjectName(QStringLiteral("fullscreenButton"));
     connect(m_fullscreenButton, &QPushButton::clicked, this, &MainWindow::enterFullscreen);
@@ -337,11 +339,11 @@ QWidget *MainWindow::createPlayerPage() {
     sessionLayout->addWidget(m_securitySummary);
     sessionLayout->addStretch();
 
-    m_reconnectButton = new QPushButton(QStringLiteral("Reconnect now"), m_sessionPanel);
+    m_reconnectButton = new QPushButton(QStringLiteral("Resync video"), m_sessionPanel);
     m_reconnectButton->setObjectName(QStringLiteral("secondaryButton"));
     m_reconnectButton->setToolTip(
-        QStringLiteral("Restart the AirPlay receiver if the picture does not return."));
-    connect(m_reconnectButton, &QPushButton::clicked, this, &MainWindow::restartReceiver);
+        QStringLiteral("Reset the decoder and wait for a clean keyframe without disconnecting AirPlay."));
+    connect(m_reconnectButton, &QPushButton::clicked, this, &MainWindow::resyncVideo);
     sessionLayout->addWidget(m_reconnectButton);
 
     auto *openSettings = new QPushButton(QStringLiteral("Open settings"), m_sessionPanel);
@@ -586,6 +588,29 @@ void MainWindow::restartReceiver() {
     m_engine->restart(m_config, m_videoSurface->nativeHandle(), bleStatusPath());
 }
 
+void MainWindow::resyncVideo() {
+    if (m_engine->state() != ReceiverState::Mirroring) {
+        restartReceiver();
+        return;
+    }
+
+    m_streamHealthMonitor.resyncStarted(m_healthClock.elapsed());
+    m_videoSurface->setStreaming(false);
+    m_videoSurface->setPlaceholderText(
+        QStringLiteral("Resynchronizing video…"),
+        QStringLiteral("The AirPlay session stays connected while the decoder waits for a clean keyframe."));
+    appendActivity(QStringLiteral("Recovery"),
+                   QStringLiteral("Manual video resync requested without disconnecting AirPlay."));
+    updateStreamHealth();
+    if (!m_engine->resyncVideo()) {
+        m_streamHealthMonitor.rendererRefreshFailed();
+        appendActivity(QStringLiteral("Recovery"),
+                       QStringLiteral("In-session resync was unavailable; restarting the receiver once."));
+        updateStreamHealth();
+        QTimer::singleShot(0, this, &MainWindow::restartReceiver);
+    }
+}
+
 void MainWindow::toggleReceiver() {
     if (m_engine->isRunning()) {
         stopReceiver();
@@ -763,7 +788,8 @@ void MainWindow::handleSessionResumed() {
 
 void MainWindow::performRecoveryAction(StreamHealthMonitor::Action action) {
     if (action == StreamHealthMonitor::Action::RefreshRenderer) {
-        if (!m_engine->recoverVideoOutput()) {
+        m_streamHealthMonitor.resyncStarted(m_healthClock.elapsed());
+        if (!m_engine->resyncVideo()) {
             m_streamHealthMonitor.rendererRefreshFailed();
             appendActivity(QStringLiteral("Recovery"),
                            QStringLiteral("Renderer refresh failed; restarting the receiver once."));

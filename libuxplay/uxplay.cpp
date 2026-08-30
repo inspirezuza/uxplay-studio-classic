@@ -37,6 +37,8 @@
 #include <stdarg.h>
 #include <math.h>
 #include <inttypes.h>
+#include <atomic>
+#include <glib.h>
 
 #ifdef _WIN32  /*modifications for Windows compilation */
 #include <glib.h>
@@ -63,6 +65,7 @@
 #endif
 
 #include "lib/raop.h"
+#include "lib/raop_rtp_mirror.h"
 #include "lib/stream.h"
 #include "lib/logger.h"
 #include "lib/dnssd.h"
@@ -104,7 +107,7 @@ static bool video_sync = true;
 static int64_t audio_delay_alac = 0;
 static int64_t audio_delay_aac = 0;
 static bool relaunch_video = false;
-static bool reset_loop = false;
+static std::atomic_bool reset_loop {false};
 static unsigned int open_connections= 0;
 static std::string videosink = "autovideosink";
 static std::string videosink_options = "";
@@ -148,7 +151,8 @@ static bool do_append_hostname = true;
 static bool use_random_hw_addr = false;
 static unsigned short display[5] = {0}, tcp[3] = {0}, udp[3] = {0};
 static GMainLoop *g_loop = NULL;
-static bool do_shutdown = false;
+G_LOCK_DEFINE_STATIC(uxplay_main_loop);
+static std::atomic_bool do_shutdown {false};
 static bool debug_log = DEFAULT_DEBUG_LOG;
 static bool suppress_packet_debug_data = false;
 static int log_level = LOGGER_INFO;
@@ -238,6 +242,14 @@ extern "C" void uxplay_set_frame_callback(uxplay_frame_callback callback,
 
 extern "C" int uxplay_recover_video_window(uintptr_t window_handle) {
     return video_renderer_recover_window(window_handle) ? 1 : 0;
+}
+
+extern "C" int uxplay_request_video_resync(void) {
+    if (!use_video || !raop) {
+        return 0;
+    }
+    raop_rtp_mirror_request_resync();
+    return 1;
 }
 
 extern "C" void uxplay_set_event_callback(uxplay_event_callback callback,
@@ -711,8 +723,19 @@ static void main_loop()  {
     guint gst_video_bus_watch_id[MAX_VIDEO_RENDERERS] = { 0 };
     guint gst_audio_bus_watch_id[MAX_AUDIO_RENDERERS] = { 0 };
     //GMainLoop *loop = g_main_loop_new(NULL,FALSE);
-    g_loop = g_main_loop_new(NULL, FALSE);
-    GMainLoop *loop = g_loop;
+    GMainLoop *loop = g_main_loop_new(NULL, FALSE);
+    G_LOCK(uxplay_main_loop);
+    g_loop = loop;
+    G_UNLOCK(uxplay_main_loop);
+    if (do_shutdown) {
+        G_LOCK(uxplay_main_loop);
+        if (g_loop == loop) {
+            g_loop = NULL;
+        }
+        G_UNLOCK(uxplay_main_loop);
+        g_main_loop_unref(loop);
+        return;
+    }
     relaunch_video = false;
     monitor_progress = false;
     reset_loop = false;
@@ -796,6 +819,11 @@ static void main_loop()  {
     if (progress_id > 0) g_source_remove(progress_id);
     if (video_eos_watch_id > 0) g_source_remove(video_eos_watch_id);
     if (feedback_watch_id > 0) g_source_remove(feedback_watch_id);
+    G_LOCK(uxplay_main_loop);
+    if (g_loop == loop) {
+        g_loop = NULL;
+    }
+    G_UNLOCK(uxplay_main_loop);
     g_main_loop_unref(loop);
 }    
 
@@ -2432,10 +2460,11 @@ extern "C" void video_pause (void *cls) {
 extern "C" void video_resume (void *cls) {
     if (use_video) {
         const bool resynced = video_renderer_resync();
+        const bool reattached = resynced && video_renderer_recover_window(0);
         emit_host_event(UXPLAY_EVENT_VIDEO_RESUMING, NULL, NULL, NULL,
-                        resynced
+                        reattached
                             ? "Resynchronizing video after the AirPlay device resumed"
-                            : "Video resumed, but the decoder could not be reset cleanly");
+                            : "Video resumed, but the decoder or embedded output could not be reset cleanly");
         video_renderer_resume();
     }
 }
@@ -3284,10 +3313,20 @@ int start_uxplay (int argc, char *argv[]) {
 
     if (start_dnssd(server_hw_addr, server_name)) {
         cleanup();
+#ifndef GST_MACOS
+        return 2;
+#else
+        return;
+#endif
     }
     if (start_raop_server(display, tcp, udp, debug_log)) {
         stop_dnssd();
         cleanup();
+#ifndef GST_MACOS
+        return 2;
+#else
+        return;
+#endif
     }
 
     if (lang.length() > 1) {
@@ -3312,6 +3351,11 @@ int start_uxplay (int argc, char *argv[]) {
         stop_raop_server();
         stop_dnssd();
         cleanup();
+#ifndef GST_MACOS
+        return 2;
+#else
+        return;
+#endif
     }
     emit_host_event(UXPLAY_EVENT_ENGINE_READY, server_name.c_str(), NULL, NULL,
                     "Ready for AirPlay connections");
@@ -3381,10 +3425,15 @@ int start_uxplay (int argc, char *argv[]) {
 void stop_uxplay() {
     do_shutdown = true;
     reset_loop = true;
-    stop_raop_server();
-    stop_dnssd();
-    if (g_loop && g_main_loop_is_running(g_loop)) {
-        g_main_loop_quit(g_loop);
+    GMainLoop *loop = NULL;
+    G_LOCK(uxplay_main_loop);
+    if (g_loop) {
+        loop = g_main_loop_ref(g_loop);
+    }
+    G_UNLOCK(uxplay_main_loop);
+    if (loop) {
+        g_main_loop_quit(loop);
+        g_main_loop_unref(loop);
     }
 }
 
@@ -3426,5 +3475,4 @@ static void cleanup() {
         dbus_connection_unref(dbus_connection);
     }
 #endif
-    exit(0);
 }

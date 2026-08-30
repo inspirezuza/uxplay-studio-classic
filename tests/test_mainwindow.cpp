@@ -29,6 +29,7 @@ private slots:
         auto *rendererBadge = window.findChild<QLabel *>(QStringLiteral("miniBadge"));
         auto *diagnostics = window.findChild<QPlainTextEdit *>(QStringLiteral("diagnosticsText"));
         auto *streamHealth = window.findChild<QLabel *>(QStringLiteral("streamHealth"));
+        auto *resync = window.findChild<QPushButton *>(QStringLiteral("resyncVideoButton"));
 
         QVERIFY(button);
         QVERIFY(sidebar);
@@ -41,6 +42,8 @@ private slots:
         QVERIFY(rendererBadge);
         QVERIFY(diagnostics);
         QVERIFY(streamHealth);
+        QVERIFY(resync);
+        QCOMPARE(resync->text(), QStringLiteral("Resync video"));
         QVERIFY(!streamHealth->text().isEmpty());
         QCOMPARE(rendererBadge->text(), QStringLiteral("D3D11 · EMBEDDED"));
         QVERIFY(diagnostics->toPlainText().contains(
