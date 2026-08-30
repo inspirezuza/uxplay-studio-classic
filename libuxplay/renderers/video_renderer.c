@@ -160,40 +160,6 @@ static bool attach_embedded_window(GstElement *video_sink) {
     return true;
 }
 
-bool video_renderer_recover_window(uintptr_t window_handle) {
-    if (window_handle) {
-        embedded_window_handle = window_handle;
-    }
-    if (!renderer || !renderer->pipeline || !renderer->video_sink ||
-        !embedded_window_handle) {
-        return false;
-    }
-
-    GstElement *video_sink = GST_ELEMENT(gst_object_ref(renderer->video_sink));
-    gst_element_set_locked_state(video_sink, TRUE);
-    GstStateChangeReturn reset_result = gst_element_set_state(video_sink, GST_STATE_NULL);
-    if (reset_result != GST_STATE_CHANGE_FAILURE) {
-        gst_element_get_state(video_sink, NULL, NULL, 500 * GST_MSECOND);
-    }
-
-    const bool attached = attach_embedded_window(video_sink);
-    gst_element_set_locked_state(video_sink, FALSE);
-    const gboolean synced = attached ? gst_element_sync_state_with_parent(video_sink) : FALSE;
-    if (attached && GST_IS_VIDEO_OVERLAY(video_sink)) {
-        gst_video_overlay_expose(GST_VIDEO_OVERLAY(video_sink));
-    }
-    gst_object_unref(video_sink);
-
-    if (!attached || !synced || reset_result == GST_STATE_CHANGE_FAILURE) {
-        logger_log(logger, LOGGER_WARNING,
-                   "Could not restore the embedded video output after a session resume");
-        return false;
-    }
-    logger_log(logger, LOGGER_INFO,
-               "Embedded video output was reattached after a session resume");
-    return true;
-}
-
 static const char *video_direction(const videoflip_t *flip, const videoflip_t *rot) {
     switch (*flip) {
     case INVERT:
@@ -669,39 +635,6 @@ void video_renderer_pause() {
     }
     GstStateChangeReturn ret = gst_element_set_state(renderer->pipeline, GST_STATE_PAUSED);
     logger_log(logger, LOGGER_DEBUG, "video renderer pause: %s", gst_element_state_change_return_get_name(ret));
-}
-
-bool video_renderer_resync() {
-    if (!renderer || !renderer->pipeline) {
-        return false;
-    }
-
-    logger_log(logger, LOGGER_INFO,
-               "Resetting the video decoder for an AirPlay device resume");
-    const GstStateChangeReturn reset_result =
-        gst_element_set_state(renderer->pipeline, GST_STATE_READY);
-    if (reset_result == GST_STATE_CHANGE_FAILURE) {
-        logger_log(logger, LOGGER_WARNING,
-                   "Video decoder reset failed while entering READY state");
-        return false;
-    }
-
-    GstState state = GST_STATE_VOID_PENDING;
-    const GstStateChangeReturn wait_result = gst_element_get_state(
-        renderer->pipeline, &state, NULL, 750 * GST_MSECOND);
-    if (wait_result == GST_STATE_CHANGE_FAILURE || state != GST_STATE_READY) {
-        logger_log(logger, LOGGER_WARNING,
-                   "Video decoder reset did not reach READY state (state %s)",
-                   gst_element_state_get_name(state));
-        return false;
-    }
-
-    if (renderer->video_sink && !attach_embedded_window(renderer->video_sink)) {
-        return false;
-    }
-    first_packet = true;
-    gst_video_pipeline_base_time = GST_CLOCK_TIME_NONE;
-    return true;
 }
 
 void video_renderer_resume() {

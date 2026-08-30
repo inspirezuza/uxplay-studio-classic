@@ -23,8 +23,8 @@ Classic intentionally does not include recording, scenes, layers, or creator too
 - Optional four-digit PIN for shared Wi-Fi networks
 - Local activity log and copyable diagnostics
 - Bonjour and Bluetooth discovery support
-- Automatic recovery with capped backoff
-- In-session decoder resync that keeps AirPlay connected and waits for a clean keyframe
+- Automatic receiver startup retry after a genuine engine exit
+- Conservative recovery that keeps the last frame visible and never restarts on frame silence
 - Hardware decode is preferred when available, with automatic software fallback
 - Bounded low-latency buffering that drops stale frames instead of falling farther behind
 - Portable x64 and ARM64 build pipeline

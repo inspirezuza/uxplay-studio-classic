@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
-project(UxPlayStudioClassic VERSION 1.1.6 LANGUAGES C CXX)
+project(UxPlayStudioClassic VERSION 1.1.7 LANGUAGES C CXX)
 
-set(CMAKE_C_STANDARD 11)
-set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -13,6 +11,9 @@ find_package(Qt6 COMPONENTS Concurrent Core Widgets Network Test REQUIRED)
 # UxPlay is vendored so the embedded-renderer API and app always build from
 # one reproducible source tree.
 add_subdirectory(libuxplay)
+
+set(UXPLAY_STUDIO_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/resources.rc")
+configure_file(src/resources.rc.in "${UXPLAY_STUDIO_RESOURCE}" @ONLY)
 
 set(UXPLAY_STUDIO_CORE_SOURCES
     src/appstate.cpp
@@ -28,7 +29,7 @@ add_executable(uxplay-studio WIN32
     src/receiverengine.cpp
     src/networkdiagnostics.cpp
     src/mdns_responder.cpp
-    src/resources.rc
+    ${UXPLAY_STUDIO_RESOURCE}
     resources/resources.qrc
     ${UXPLAY_STUDIO_CORE_SOURCES}
 )

@@ -2,8 +2,8 @@
 
 #include "uxplay_api.h"
 
-#include <QTimer>
 #include <QDebug>
+#include <QTimer>
 #include <algorithm>
 
 ReceiverEngine::ReceiverEngine(QObject *parent) : QObject(parent) {
@@ -15,11 +15,16 @@ ReceiverEngine::~ReceiverEngine() {
     if (m_worker && m_worker->isRunning()) {
         AirPlayWorker *worker = m_worker.data();
         worker->stopAirplay();
+        // UxPlay owns native GLib/GStreamer state. Cutting this thread with
+        // QThread::terminate() can leave callbacks and renderer objects half
+        // destroyed, so shutdown is cooperative and bounded.
         if (!worker->wait(5000)) {
-            qWarning() << "Receiver worker did not stop gracefully; terminating during shutdown";
-            worker->requestInterruption();
-            worker->terminate();
-            worker->wait();
+            // The process is already closing. Keep the still-live worker
+            // intact for Windows to reclaim instead of destroying its thread.
+            qWarning() << "Receiver worker did not stop within 5 seconds; leaving it intact for process exit";
+            QObject::disconnect(worker, nullptr, this, nullptr);
+            worker->setParent(nullptr);
+            m_worker = nullptr;
         }
     }
 }
@@ -74,20 +79,6 @@ void ReceiverEngine::restart(const ReceiverConfig &config, quintptr videoWindow,
     m_userStopping = true;
     m_restartRequested = true;
     m_worker->stopAirplay();
-}
-
-bool ReceiverEngine::recoverVideoOutput() {
-    if (state() != ReceiverState::Mirroring || !isRunning() || !m_videoWindow) {
-        return false;
-    }
-    return uxplay_recover_video_window(static_cast<uintptr_t>(m_videoWindow)) != 0;
-}
-
-bool ReceiverEngine::resyncVideo() {
-    if (state() != ReceiverState::Mirroring || !isRunning()) {
-        return false;
-    }
-    return uxplay_request_video_resync() != 0;
 }
 
 void ReceiverEngine::launchWorker() {

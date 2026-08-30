@@ -65,7 +65,6 @@
 #endif
 
 #include "lib/raop.h"
-#include "lib/raop_rtp_mirror.h"
 #include "lib/stream.h"
 #include "lib/logger.h"
 #include "lib/dnssd.h"
@@ -238,18 +237,6 @@ extern "C" void uxplay_set_video_window(uintptr_t window_handle) {
 extern "C" void uxplay_set_frame_callback(uxplay_frame_callback callback,
                                             void *context) {
     video_renderer_set_frame_callback(callback, context);
-}
-
-extern "C" int uxplay_recover_video_window(uintptr_t window_handle) {
-    return video_renderer_recover_window(window_handle) ? 1 : 0;
-}
-
-extern "C" int uxplay_request_video_resync(void) {
-    if (!use_video || !raop) {
-        return 0;
-    }
-    raop_rtp_mirror_request_resync();
-    return 1;
 }
 
 extern "C" void uxplay_set_event_callback(uxplay_event_callback callback,
@@ -2459,12 +2446,8 @@ extern "C" void video_pause (void *cls) {
 
 extern "C" void video_resume (void *cls) {
     if (use_video) {
-        const bool resynced = video_renderer_resync();
-        const bool reattached = resynced && video_renderer_recover_window(0);
         emit_host_event(UXPLAY_EVENT_VIDEO_RESUMING, NULL, NULL, NULL,
-                        reattached
-                            ? "Resynchronizing video after the AirPlay device resumed"
-                            : "Video resumed, but the decoder or embedded output could not be reset cleanly");
+                        "AirPlay video resumed; waiting for fresh video after device wake");
         video_renderer_resume();
     }
 }

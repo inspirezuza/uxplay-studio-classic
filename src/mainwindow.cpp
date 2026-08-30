@@ -119,7 +119,7 @@ MainWindow::MainWindow(QWidget *parent, bool autoStart)
     if (!m_wtsNotificationsRegistered) {
         appendActivity(
             QStringLiteral("Recovery"),
-            QStringLiteral("Windows lock notifications are unavailable; use Resync video if the picture freezes."));
+            QStringLiteral("Windows lock notifications are unavailable; use Restart receiver if the picture freezes."));
     }
 #endif
 
@@ -283,12 +283,11 @@ QWidget *MainWindow::createPlayerPage() {
     auto *hint = mutedLabel(QStringLiteral("F11 fullscreen · Esc to return"), m_playerControls);
     controls->addWidget(hint);
     controls->addStretch();
-    auto *resync = new QPushButton(QStringLiteral("Resync video"), m_playerControls);
-    resync->setObjectName(QStringLiteral("resyncVideoButton"));
-    resync->setToolTip(
-        QStringLiteral("Reset the decoder and wait for a clean keyframe without disconnecting AirPlay."));
-    connect(resync, &QPushButton::clicked, this, &MainWindow::resyncVideo);
-    controls->addWidget(resync);
+    auto *restart = new QPushButton(QStringLiteral("Restart receiver"), m_playerControls);
+    restart->setObjectName(QStringLiteral("restartReceiverButton"));
+    restart->setToolTip(QStringLiteral("Restart AirPlay only when you choose to."));
+    connect(restart, &QPushButton::clicked, this, &MainWindow::restartReceiver);
+    controls->addWidget(restart);
     m_fullscreenButton = new QPushButton(QStringLiteral("Fullscreen"), m_playerControls);
     m_fullscreenButton->setObjectName(QStringLiteral("fullscreenButton"));
     connect(m_fullscreenButton, &QPushButton::clicked, this, &MainWindow::enterFullscreen);
@@ -339,11 +338,11 @@ QWidget *MainWindow::createPlayerPage() {
     sessionLayout->addWidget(m_securitySummary);
     sessionLayout->addStretch();
 
-    m_reconnectButton = new QPushButton(QStringLiteral("Resync video"), m_sessionPanel);
+    m_reconnectButton = new QPushButton(QStringLiteral("Restart receiver"), m_sessionPanel);
     m_reconnectButton->setObjectName(QStringLiteral("secondaryButton"));
     m_reconnectButton->setToolTip(
-        QStringLiteral("Reset the decoder and wait for a clean keyframe without disconnecting AirPlay."));
-    connect(m_reconnectButton, &QPushButton::clicked, this, &MainWindow::resyncVideo);
+        QStringLiteral("Restart AirPlay only when you choose to."));
+    connect(m_reconnectButton, &QPushButton::clicked, this, &MainWindow::restartReceiver);
     sessionLayout->addWidget(m_reconnectButton);
 
     auto *openSettings = new QPushButton(QStringLiteral("Open settings"), m_sessionPanel);
@@ -588,29 +587,6 @@ void MainWindow::restartReceiver() {
     m_engine->restart(m_config, m_videoSurface->nativeHandle(), bleStatusPath());
 }
 
-void MainWindow::resyncVideo() {
-    if (m_engine->state() != ReceiverState::Mirroring) {
-        restartReceiver();
-        return;
-    }
-
-    m_streamHealthMonitor.resyncStarted(m_healthClock.elapsed());
-    m_videoSurface->setStreaming(false);
-    m_videoSurface->setPlaceholderText(
-        QStringLiteral("Resynchronizing video…"),
-        QStringLiteral("The AirPlay session stays connected while the decoder waits for a clean keyframe."));
-    appendActivity(QStringLiteral("Recovery"),
-                   QStringLiteral("Manual video resync requested without disconnecting AirPlay."));
-    updateStreamHealth();
-    if (!m_engine->resyncVideo()) {
-        m_streamHealthMonitor.rendererRefreshFailed();
-        appendActivity(QStringLiteral("Recovery"),
-                       QStringLiteral("In-session resync was unavailable; restarting the receiver once."));
-        updateStreamHealth();
-        QTimer::singleShot(0, this, &MainWindow::restartReceiver);
-    }
-}
-
 void MainWindow::toggleReceiver() {
     if (m_engine->isRunning()) {
         stopReceiver();
@@ -626,7 +602,7 @@ void MainWindow::handleStateChanged(ReceiverState state) {
         "QLabel { color: %1; background: %1; background-color: rgba(255,255,255,0.06);"
         " border: 1px solid %1; border-radius: 12px; padding: 5px 10px; }").arg(color));
     const bool running = m_engine && m_engine->isActive();
-    m_reconnectButton->setEnabled(running);
+    m_reconnectButton->setEnabled(state == ReceiverState::Mirroring);
     m_receiverToggle->setText(running ? QStringLiteral("Stop receiver")
                                       : QStringLiteral("Start receiver"));
     if (m_trayReceiverAction) {
@@ -710,18 +686,10 @@ void MainWindow::handleReceiverEvent(const ReceiverEvent &event) {
     } else if (type == UXPLAY_EVENT_VIDEO_PAUSED) {
         category = QStringLiteral("Stream");
         m_streamHealthMonitor.devicePaused(m_healthClock.elapsed());
-        m_videoSurface->setStreaming(false);
-        m_videoSurface->setPlaceholderText(
-            QStringLiteral("iPad video paused"),
-            QStringLiteral("The iPad screen may be off. Video will resynchronize automatically when it wakes."));
         updateStreamHealth();
     } else if (type == UXPLAY_EVENT_VIDEO_RESUMING) {
         category = QStringLiteral("Recovery");
         m_streamHealthMonitor.deviceResumed(m_healthClock.elapsed());
-        m_videoSurface->setStreaming(false);
-        m_videoSurface->setPlaceholderText(
-            QStringLiteral("Resynchronizing iPad video…"),
-            QStringLiteral("Resetting the decoder and waiting for a clean keyframe."));
         updateStreamHealth();
     } else if (type == UXPLAY_EVENT_WARNING) {
         category = QStringLiteral("Warning");
@@ -744,7 +712,7 @@ void MainWindow::handleVideoFrameDecoded() {
     if (after == StreamHealthMonitor::Health::Live &&
         before != StreamHealthMonitor::Health::Live) {
         m_videoSurface->setStreaming(true);
-        if (before == StreamHealthMonitor::Health::Restoring) {
+        if (before == StreamHealthMonitor::Health::HostResuming) {
             appendActivity(QStringLiteral("Recovery"),
                            QStringLiteral("Video frames resumed after Windows was unlocked."));
         } else if (before == StreamHealthMonitor::Health::DeviceResuming) {
@@ -762,52 +730,19 @@ void MainWindow::handleSessionLocked() {
         return;
     }
     m_streamHealthMonitor.sessionLocked(m_healthClock.elapsed());
-    m_videoSurface->setStreaming(false);
-    m_videoSurface->setPlaceholderText(
-        QStringLiteral("PC session locked"),
-        QStringLiteral("Video output is paused. UxPlay Studio Classic will restore it after unlock."));
     appendActivity(QStringLiteral("Recovery"),
-                   QStringLiteral("Windows was locked; video output is paused."));
+                   QStringLiteral("Windows was locked; keeping the current video surface intact."));
     updateStreamHealth();
 }
 
 void MainWindow::handleSessionResumed() {
-    const auto action = m_streamHealthMonitor.sessionResumed(m_healthClock.elapsed());
-    if (action == StreamHealthMonitor::Action::None) {
+    if (m_engine->state() != ReceiverState::Mirroring) {
         return;
     }
-    m_videoSurface->setStreaming(false);
-    m_videoSurface->setPlaceholderText(
-        QStringLiteral("Restoring video output…"),
-        QStringLiteral("The AirPlay session is still connected. Reattaching the renderer now."));
+    m_streamHealthMonitor.sessionResumed(m_healthClock.elapsed());
     appendActivity(QStringLiteral("Recovery"),
-                   QStringLiteral("Windows resumed; restoring the embedded video output."));
+                   QStringLiteral("Windows resumed; no automatic renderer reset was performed."));
     updateStreamHealth();
-    performRecoveryAction(action);
-}
-
-void MainWindow::performRecoveryAction(StreamHealthMonitor::Action action) {
-    if (action == StreamHealthMonitor::Action::RefreshRenderer) {
-        m_streamHealthMonitor.resyncStarted(m_healthClock.elapsed());
-        if (!m_engine->resyncVideo()) {
-            m_streamHealthMonitor.rendererRefreshFailed();
-            appendActivity(QStringLiteral("Recovery"),
-                           QStringLiteral("Renderer refresh failed; restarting the receiver once."));
-            updateStreamHealth();
-            QTimer::singleShot(0, this, &MainWindow::restartReceiver);
-        }
-        return;
-    }
-    if (action == StreamHealthMonitor::Action::RestartReceiver) {
-        m_videoSurface->setStreaming(false);
-        m_videoSurface->setPlaceholderText(
-            QStringLiteral("Reconnecting the receiver…"),
-            QStringLiteral("Video did not resume after recovery. Restarting AirPlay once."));
-        appendActivity(QStringLiteral("Recovery"),
-                       QStringLiteral("No clean video frames returned; restarting the receiver once."));
-        updateStreamHealth();
-        restartReceiver();
-    }
 }
 
 void MainWindow::updateStreamHealth() {
@@ -832,32 +767,25 @@ void MainWindow::updateStreamHealth() {
         color = QStringLiteral("#38d996");
         break;
     case StreamHealthMonitor::Health::Locked:
-        text = QStringLiteral("PC locked · video output paused");
+        text = QStringLiteral("PC locked · keeping the last frame");
         color = QStringLiteral("#f6c85f");
         break;
     case StreamHealthMonitor::Health::DevicePaused:
         text = QStringLiteral("iPad video paused · waiting for device wake");
         color = QStringLiteral("#f6c85f");
         break;
-    case StreamHealthMonitor::Health::Restoring:
-        text = QStringLiteral("Refreshing the embedded video renderer…");
+    case StreamHealthMonitor::Health::HostResuming:
+        text = QStringLiteral("PC resumed · waiting for a fresh video frame…");
         color = QStringLiteral("#6c8cff");
         break;
     case StreamHealthMonitor::Health::DeviceResuming:
-        text = QStringLiteral("iPad awake · waiting for a clean keyframe…");
+        text = QStringLiteral("iPad awake · waiting for fresh video…");
         color = QStringLiteral("#6c8cff");
         break;
-    case StreamHealthMonitor::Health::Reconnecting:
-        text = QStringLiteral("Video did not recover · restarting receiver…");
-        color = QStringLiteral("#ff9f5a");
-        break;
-    case StreamHealthMonitor::Health::Stalled: {
-        const qint64 age = m_streamHealthMonitor.millisecondsSinceFrame(m_healthClock.elapsed());
-        text = QStringLiteral("No new frames for %1s · device may be paused")
-                   .arg(age < 0 ? 0 : age / 1000);
+    case StreamHealthMonitor::Health::Stalled:
+        text = QStringLiteral("iPad resumed but no video frame arrived · restart only if needed");
         color = QStringLiteral("#f6c85f");
         break;
-    }
     }
     m_streamHealth->setText(text);
     m_streamHealth->setStyleSheet(QStringLiteral("color: %1;").arg(color));
@@ -875,28 +803,24 @@ void MainWindow::updateStreamHealth() {
             badgeText = QStringLiteral("Screen sharing");
             break;
         case StreamHealthMonitor::Health::Locked:
-            sessionText = QStringLiteral("Video paused while PC is locked");
-            badgeText = QStringLiteral("Video paused");
+            sessionText = QStringLiteral("PC locked · video surface unchanged");
+            badgeText = QStringLiteral("PC locked");
             break;
         case StreamHealthMonitor::Health::DevicePaused:
             sessionText = QStringLiteral("iPad video paused");
             badgeText = QStringLiteral("Device sleeping");
             break;
-        case StreamHealthMonitor::Health::Restoring:
-            sessionText = QStringLiteral("Refreshing video output");
-            badgeText = QStringLiteral("Restoring video");
+        case StreamHealthMonitor::Health::HostResuming:
+            sessionText = QStringLiteral("Waiting for video after PC resume");
+            badgeText = QStringLiteral("Waiting for frame");
             break;
         case StreamHealthMonitor::Health::DeviceResuming:
-            sessionText = QStringLiteral("Resynchronizing iPad video");
-            badgeText = QStringLiteral("Resynchronizing");
-            break;
-        case StreamHealthMonitor::Health::Reconnecting:
-            sessionText = QStringLiteral("Reconnecting receiver");
-            badgeText = QStringLiteral("Reconnecting");
+            sessionText = QStringLiteral("Waiting for iPad video");
+            badgeText = QStringLiteral("Waiting for frame");
             break;
         case StreamHealthMonitor::Health::Stalled:
-            sessionText = QStringLiteral("Screen sharing paused");
-            badgeText = QStringLiteral("Video paused");
+            sessionText = QStringLiteral("Waiting for iPad video · session kept connected");
+            badgeText = QStringLiteral("Waiting for video");
             break;
         case StreamHealthMonitor::Health::Idle:
             break;
@@ -916,7 +840,6 @@ void MainWindow::updateSessionTimer() {
     if (m_engine->state() == ReceiverState::Mirroring && m_sessionElapsed.isValid()) {
         m_duration->setText(formatDuration(m_sessionElapsed.elapsed() / 1000));
     }
-    performRecoveryAction(m_streamHealthMonitor.tick(m_healthClock.elapsed()));
     updateStreamHealth();
 }
 

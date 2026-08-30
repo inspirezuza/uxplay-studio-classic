@@ -53,7 +53,6 @@ typedef void (*video_renderer_frame_callback)(void *context);
  * of zero restores the normal standalone-window behavior. */
 void video_renderer_set_window_handle(uintptr_t window_handle);
 void video_renderer_set_frame_callback(video_renderer_frame_callback callback, void *context);
-bool video_renderer_recover_window(uintptr_t window_handle);
 
 bool video_renderer_init (logger_t *logger, const char *server_name, videoflip_t videoflip[2], const char *parser, const char *rtp_pipeline,
                           const char *decoder, const char *converter, const char *videosink, const char *videosink_options,
@@ -68,7 +67,6 @@ void video_renderer_hls_ready ();
 void video_renderer_seek(float position);
 void video_renderer_set_start(float position);
 void video_renderer_resume ();
-bool video_renderer_resync ();
 int video_renderer_cycle ();
 bool video_renderer_is_paused();
 bool video_renderer_eos_watch();

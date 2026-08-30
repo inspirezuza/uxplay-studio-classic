@@ -1,10 +1,15 @@
 #include "mainwindow.h"
+#include "airplayworker.h"
+#include "receiverengine.h"
+#include "uxplay_api.h"
+#include "videosurface.h"
 
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QStackedLayout>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtTest>
@@ -13,6 +18,35 @@ class MainWindowTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void devicePauseAndResumeNeverBlankAnExistingVideoSurface() {
+        MainWindow window(nullptr, false);
+        auto *surface = window.findChild<VideoSurface *>(QStringLiteral("videoSurface"));
+        auto *engine = window.findChild<ReceiverEngine *>();
+        QVERIFY(surface);
+        QVERIFY(engine);
+
+        surface->setStreaming(true);
+        auto *surfaceStack = qobject_cast<QStackedLayout *>(surface->layout());
+        QVERIFY(surfaceStack);
+        QCOMPARE(surfaceStack->currentWidget()->objectName(),
+                 QStringLiteral("nativeVideoTarget"));
+
+        ReceiverEvent event;
+        event.type = static_cast<int>(UXPLAY_EVENT_VIDEO_PAUSED);
+        engine->eventReceived(event);
+        QCoreApplication::processEvents();
+        QVERIFY(surface->isStreaming());
+        QCOMPARE(surfaceStack->currentWidget()->objectName(),
+                 QStringLiteral("nativeVideoTarget"));
+
+        event.type = static_cast<int>(UXPLAY_EVENT_VIDEO_RESUMING);
+        engine->eventReceived(event);
+        QCoreApplication::processEvents();
+        QVERIFY(surface->isStreaming());
+        QCOMPARE(surfaceStack->currentWidget()->objectName(),
+                 QStringLiteral("nativeVideoTarget"));
+    }
+
     void fullscreenShowsOnlyTheVideoSurfaceAndRestoresChrome() {
         MainWindow window(nullptr, false);
         window.show();
@@ -29,7 +63,7 @@ private slots:
         auto *rendererBadge = window.findChild<QLabel *>(QStringLiteral("miniBadge"));
         auto *diagnostics = window.findChild<QPlainTextEdit *>(QStringLiteral("diagnosticsText"));
         auto *streamHealth = window.findChild<QLabel *>(QStringLiteral("streamHealth"));
-        auto *resync = window.findChild<QPushButton *>(QStringLiteral("resyncVideoButton"));
+        auto *restart = window.findChild<QPushButton *>(QStringLiteral("restartReceiverButton"));
 
         QVERIFY(button);
         QVERIFY(sidebar);
@@ -42,8 +76,8 @@ private slots:
         QVERIFY(rendererBadge);
         QVERIFY(diagnostics);
         QVERIFY(streamHealth);
-        QVERIFY(resync);
-        QCOMPARE(resync->text(), QStringLiteral("Resync video"));
+        QVERIFY(restart);
+        QCOMPARE(restart->text(), QStringLiteral("Restart receiver"));
         QVERIFY(!streamHealth->text().isEmpty());
         QCOMPARE(rendererBadge->text(), QStringLiteral("D3D11 · EMBEDDED"));
         QVERIFY(diagnostics->toPlainText().contains(

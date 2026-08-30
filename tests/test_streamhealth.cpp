@@ -6,85 +6,32 @@ class StreamHealthTest final : public QObject {
     Q_OBJECT
 
 private slots:
-    void refreshesThenRestartsOnceForAnOrdinaryStall() {
-        StreamHealthMonitor monitor;
-        monitor.setMirroring(true, 1000);
-        QCOMPARE(monitor.health(1000), StreamHealthMonitor::Health::WaitingForFrames);
-
-        monitor.frameReceived(1200);
-        QCOMPARE(monitor.health(1200), StreamHealthMonitor::Health::Live);
-        const qint64 stalledAt = 1200 + StreamHealthMonitor::StaleFrameThresholdMs;
-        QCOMPARE(monitor.health(stalledAt), StreamHealthMonitor::Health::Live);
-        QCOMPARE(monitor.tick(stalledAt), StreamHealthMonitor::Action::RefreshRenderer);
-        QCOMPARE(monitor.health(stalledAt), StreamHealthMonitor::Health::Restoring);
-        QCOMPARE(monitor.tick(stalledAt + StreamHealthMonitor::UnlockRecoveryTimeoutMs),
-                 StreamHealthMonitor::Action::RestartReceiver);
-        QCOMPARE(monitor.tick(stalledAt + StreamHealthMonitor::UnlockRecoveryTimeoutMs + 1000),
-                 StreamHealthMonitor::Action::None);
-    }
-
-    void aFrameAfterStallRefreshCancelsTheRestart() {
-        StreamHealthMonitor monitor;
-        monitor.setMirroring(true, 0);
-        monitor.frameReceived(100);
-        const qint64 stalledAt = 100 + StreamHealthMonitor::StaleFrameThresholdMs;
-        QCOMPARE(monitor.tick(stalledAt), StreamHealthMonitor::Action::RefreshRenderer);
-        monitor.frameReceived(stalledAt + 100);
-        QCOMPARE(monitor.health(stalledAt + 100), StreamHealthMonitor::Health::Live);
-        QCOMPARE(monitor.tick(stalledAt + 100 + StreamHealthMonitor::StaleFrameThresholdMs - 1),
-                 StreamHealthMonitor::Action::None);
-    }
-
-    void restoresAfterUnlockWhenFramesReturn() {
+    void keepsAStaticMirroredFrameHealthy() {
         StreamHealthMonitor monitor;
         monitor.setMirroring(true, 0);
         monitor.frameReceived(100);
 
-        QCOMPARE(monitor.sessionLocked(200), StreamHealthMonitor::Action::None);
-        QCOMPARE(monitor.health(200), StreamHealthMonitor::Health::Locked);
-        QCOMPARE(monitor.sessionResumed(300),
-                 StreamHealthMonitor::Action::RefreshRenderer);
-        QCOMPARE(monitor.health(300), StreamHealthMonitor::Health::Restoring);
+        QCOMPARE(monitor.health(60000), StreamHealthMonitor::Health::Live);
 
-        monitor.frameReceived(400);
-        QCOMPARE(monitor.health(400), StreamHealthMonitor::Health::Live);
-        QCOMPARE(monitor.tick(400 + StreamHealthMonitor::StaleFrameThresholdMs - 1),
-                 StreamHealthMonitor::Action::None);
+        monitor.frameReceived(60001);
+        QCOMPARE(monitor.health(60001), StreamHealthMonitor::Health::Live);
     }
 
-    void restartsOnlyOnceWhenUnlockRecoveryTimesOut() {
+    void lockAndUnlockOnlyChangeStatus() {
         StreamHealthMonitor monitor;
         monitor.setMirroring(true, 0);
         monitor.frameReceived(100);
+
+        monitor.sessionResumed(150);
+        QCOMPARE(monitor.health(150), StreamHealthMonitor::Health::Live);
+
         monitor.sessionLocked(200);
-        QCOMPARE(monitor.sessionResumed(300),
-                 StreamHealthMonitor::Action::RefreshRenderer);
-
-        const qint64 deadline = 300 + StreamHealthMonitor::UnlockRecoveryTimeoutMs;
-        QCOMPARE(monitor.tick(deadline - 1), StreamHealthMonitor::Action::None);
-        QCOMPARE(monitor.tick(deadline), StreamHealthMonitor::Action::RestartReceiver);
-        QCOMPARE(monitor.health(deadline), StreamHealthMonitor::Health::Reconnecting);
-        QCOMPARE(monitor.tick(deadline + 60000), StreamHealthMonitor::Action::None);
-    }
-
-    void ignoresResumeWhenNoMirrorSessionExists() {
-        StreamHealthMonitor monitor;
-        QCOMPARE(monitor.sessionResumed(100), StreamHealthMonitor::Action::None);
-        QCOMPARE(monitor.health(100), StreamHealthMonitor::Health::Idle);
-    }
-
-    void failedRendererRefreshMovesDirectlyToSingleReconnect() {
-        StreamHealthMonitor monitor;
-        monitor.setMirroring(true, 0);
-        monitor.frameReceived(100);
-        QCOMPARE(monitor.sessionResumed(200),
-                 StreamHealthMonitor::Action::RefreshRenderer);
-        QCOMPARE(monitor.sessionResumed(201), StreamHealthMonitor::Action::None);
-
-        monitor.rendererRefreshFailed();
-        QCOMPARE(monitor.health(202), StreamHealthMonitor::Health::Reconnecting);
-        QCOMPARE(monitor.tick(202 + StreamHealthMonitor::UnlockRecoveryTimeoutMs),
-                 StreamHealthMonitor::Action::None);
+        QCOMPARE(monitor.health(200), StreamHealthMonitor::Health::Locked);
+        monitor.sessionResumed(300);
+        QCOMPARE(monitor.health(300), StreamHealthMonitor::Health::HostResuming);
+        QCOMPARE(monitor.health(60000), StreamHealthMonitor::Health::HostResuming);
+        monitor.frameReceived(60001);
+        QCOMPARE(monitor.health(60001), StreamHealthMonitor::Health::Live);
     }
 
     void tracksIpadSleepAndCleanResume() {
@@ -94,39 +41,32 @@ private slots:
 
         monitor.devicePaused(200);
         QCOMPARE(monitor.health(200), StreamHealthMonitor::Health::DevicePaused);
-        QCOMPARE(monitor.tick(200 + StreamHealthMonitor::UnlockRecoveryTimeoutMs * 2),
-                 StreamHealthMonitor::Action::None);
-
         monitor.deviceResumed(300);
         QCOMPARE(monitor.health(300), StreamHealthMonitor::Health::DeviceResuming);
         monitor.frameReceived(400);
         QCOMPARE(monitor.health(400), StreamHealthMonitor::Health::Live);
     }
 
-    void restartsOnceIfIpadResumeNeverProducesAFrame() {
+    void deviceResumeTimeoutOnlyReportsAStall() {
         StreamHealthMonitor monitor;
         monitor.setMirroring(true, 0);
         monitor.frameReceived(100);
         monitor.devicePaused(200);
         monitor.deviceResumed(300);
 
-        const qint64 deadline = 300 + StreamHealthMonitor::UnlockRecoveryTimeoutMs;
-        QCOMPARE(monitor.tick(deadline), StreamHealthMonitor::Action::RestartReceiver);
-        QCOMPARE(monitor.health(deadline), StreamHealthMonitor::Health::Reconnecting);
-        QCOMPARE(monitor.tick(deadline + 10000), StreamHealthMonitor::Action::None);
+        QCOMPARE(monitor.health(300 + StreamHealthMonitor::RecoveryNoticeTimeoutMs),
+                 StreamHealthMonitor::Health::DeviceResuming);
+        QCOMPARE(monitor.health(301 + StreamHealthMonitor::RecoveryNoticeTimeoutMs),
+                 StreamHealthMonitor::Health::Stalled);
     }
 
-    void manualResyncWaitsForAFrameThenReturnsLive() {
+    void ignoresDeviceEventsWithoutAMirrorSession() {
         StreamHealthMonitor monitor;
-        monitor.setMirroring(true, 0);
-        monitor.frameReceived(100);
-
-        monitor.resyncStarted(200);
-        QCOMPARE(monitor.health(200), StreamHealthMonitor::Health::Restoring);
-        monitor.frameReceived(300);
-        QCOMPARE(monitor.health(300), StreamHealthMonitor::Health::Live);
-        QCOMPARE(monitor.tick(300 + StreamHealthMonitor::StaleFrameThresholdMs - 1),
-                 StreamHealthMonitor::Action::None);
+        monitor.sessionLocked(100);
+        monitor.sessionResumed(200);
+        monitor.devicePaused(300);
+        monitor.deviceResumed(400);
+        QCOMPARE(monitor.health(500), StreamHealthMonitor::Health::Idle);
     }
 };
 

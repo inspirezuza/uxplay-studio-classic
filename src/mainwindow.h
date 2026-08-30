@@ -54,14 +54,12 @@ private:
     void startReceiver();
     void stopReceiver();
     void restartReceiver();
-    void resyncVideo();
     void toggleReceiver();
     void handleStateChanged(ReceiverState state);
     void handleReceiverEvent(const ReceiverEvent &event);
     void handleVideoFrameDecoded();
     void handleSessionLocked();
     void handleSessionResumed();
-    void performRecoveryAction(StreamHealthMonitor::Action action);
     void updateStreamHealth();
     void updateSessionTimer();
     void appendActivity(const QString &category, const QString &message);
