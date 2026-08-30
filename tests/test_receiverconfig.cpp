@@ -1,11 +1,22 @@
 #include "receiverconfig.h"
 
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class ReceiverConfigTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase() {
+        QVERIFY(m_settingsDir.isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                           m_settingsDir.path());
+        QCoreApplication::setOrganizationName(QStringLiteral("inspirezuza-tests"));
+        QCoreApplication::setApplicationName(QStringLiteral("UxPlayStudioClassicTests"));
+    }
+
     void alwaysUsesEmbeddedD3d11Renderer() {
         ReceiverConfig config;
         const QStringList args = config.uxplayArguments();
@@ -57,6 +68,34 @@ private slots:
         QVERIFY(config.validationError().isEmpty());
         QVERIFY(config.uxplayArguments().contains(QStringLiteral("-pin")));
     }
+
+    void redactsPinFromDiagnosticArguments() {
+        ReceiverConfig config;
+        config.pinEnabled = true;
+        config.pin = QStringLiteral("1208");
+        const QString joined = config.diagnosticArguments().join(QLatin1Char(' '));
+        QVERIFY(joined.contains(QStringLiteral("-pin <redacted>")));
+        QVERIFY(!joined.contains(config.pin));
+    }
+
+    void protectsStoredPinAndRoundTripsIt() {
+        ReceiverConfig config;
+        config.pinEnabled = true;
+        config.pin = QStringLiteral("1208");
+        QVERIFY(SettingsStore::save(config));
+
+        QSettings raw;
+        const QString stored = raw.value(QStringLiteral("security/pin")).toString();
+        QVERIFY(!stored.isEmpty());
+        QVERIFY(!stored.contains(config.pin));
+
+        const ReceiverConfig restored = SettingsStore::load();
+        QCOMPARE(restored.pin, config.pin);
+        QVERIFY(restored.pinEnabled);
+    }
+
+private:
+    QTemporaryDir m_settingsDir;
 };
 
 QTEST_GUILESS_MAIN(ReceiverConfigTest)

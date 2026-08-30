@@ -6,17 +6,33 @@ class StreamHealthTest final : public QObject {
     Q_OBJECT
 
 private slots:
-    void reportsFramesAndOrdinaryStallsWithoutRestarting() {
+    void refreshesThenRestartsOnceForAnOrdinaryStall() {
         StreamHealthMonitor monitor;
         monitor.setMirroring(true, 1000);
         QCOMPARE(monitor.health(1000), StreamHealthMonitor::Health::WaitingForFrames);
 
         monitor.frameReceived(1200);
         QCOMPARE(monitor.health(1200), StreamHealthMonitor::Health::Live);
-        QCOMPARE(monitor.tick(1200 + StreamHealthMonitor::StaleFrameThresholdMs + 1),
+        const qint64 stalledAt = 1200 + StreamHealthMonitor::StaleFrameThresholdMs;
+        QCOMPARE(monitor.health(stalledAt), StreamHealthMonitor::Health::Live);
+        QCOMPARE(monitor.tick(stalledAt), StreamHealthMonitor::Action::RefreshRenderer);
+        QCOMPARE(monitor.health(stalledAt), StreamHealthMonitor::Health::Restoring);
+        QCOMPARE(monitor.tick(stalledAt + StreamHealthMonitor::UnlockRecoveryTimeoutMs),
+                 StreamHealthMonitor::Action::RestartReceiver);
+        QCOMPARE(monitor.tick(stalledAt + StreamHealthMonitor::UnlockRecoveryTimeoutMs + 1000),
                  StreamHealthMonitor::Action::None);
-        QCOMPARE(monitor.health(1200 + StreamHealthMonitor::StaleFrameThresholdMs + 1),
-                 StreamHealthMonitor::Health::Stalled);
+    }
+
+    void aFrameAfterStallRefreshCancelsTheRestart() {
+        StreamHealthMonitor monitor;
+        monitor.setMirroring(true, 0);
+        monitor.frameReceived(100);
+        const qint64 stalledAt = 100 + StreamHealthMonitor::StaleFrameThresholdMs;
+        QCOMPARE(monitor.tick(stalledAt), StreamHealthMonitor::Action::RefreshRenderer);
+        monitor.frameReceived(stalledAt + 100);
+        QCOMPARE(monitor.health(stalledAt + 100), StreamHealthMonitor::Health::Live);
+        QCOMPARE(monitor.tick(stalledAt + 100 + StreamHealthMonitor::StaleFrameThresholdMs - 1),
+                 StreamHealthMonitor::Action::None);
     }
 
     void restoresAfterUnlockWhenFramesReturn() {
@@ -32,7 +48,7 @@ private slots:
 
         monitor.frameReceived(400);
         QCOMPARE(monitor.health(400), StreamHealthMonitor::Health::Live);
-        QCOMPARE(monitor.tick(300 + StreamHealthMonitor::UnlockRecoveryTimeoutMs),
+        QCOMPARE(monitor.tick(400 + StreamHealthMonitor::StaleFrameThresholdMs - 1),
                  StreamHealthMonitor::Action::None);
     }
 

@@ -813,7 +813,11 @@ void video_renderer_display_jpeg(const void *data, int *data_len) {
         buffer = gst_buffer_new_allocate(NULL, *data_len, NULL);
 	g_assert(buffer != NULL);
         gst_buffer_fill(buffer, 0, data, *data_len);
-        gst_app_src_push_buffer (GST_APP_SRC(renderer->appsrc), buffer);
+        const GstFlowReturn flow = gst_app_src_push_buffer(GST_APP_SRC(renderer->appsrc), buffer);
+        if (flow != GST_FLOW_OK && flow != GST_FLOW_FLUSHING) {
+            logger_log(logger, LOGGER_WARNING,
+                       "JPEG renderer rejected a frame: %s", gst_flow_get_name(flow));
+        }
     }  
 }
 
@@ -854,7 +858,11 @@ uint64_t video_renderer_render_buffer(unsigned char* data, int *data_len, int *n
             GST_BUFFER_PTS(buffer) = pts;
         }
         gst_buffer_fill(buffer, 0, data, *data_len);
-        gst_app_src_push_buffer (GST_APP_SRC(renderer->appsrc), buffer);
+        const GstFlowReturn flow = gst_app_src_push_buffer(GST_APP_SRC(renderer->appsrc), buffer);
+        if (flow != GST_FLOW_OK && flow != GST_FLOW_FLUSHING) {
+            logger_log(logger, LOGGER_WARNING,
+                       "Video renderer rejected a frame: %s", gst_flow_get_name(flow));
+        }
 #ifdef X_DISPLAY_FIX
         if (renderer->gst_window && !(renderer->gst_window->window) && renderer->use_x11) {
             X11_search_attempts++;
@@ -873,6 +881,19 @@ uint64_t video_renderer_render_buffer(unsigned char* data, int *data_len, int *n
 }
 
 void video_renderer_flush() {
+    if (!renderer || !renderer->pipeline) {
+        return;
+    }
+    const gboolean started = gst_element_send_event(
+        renderer->pipeline, gst_event_new_flush_start());
+    const gboolean stopped = gst_element_send_event(
+        renderer->pipeline, gst_event_new_flush_stop(TRUE));
+    first_packet = true;
+    gst_video_pipeline_base_time = GST_CLOCK_TIME_NONE;
+    if (!started || !stopped) {
+        logger_log(logger, LOGGER_WARNING,
+                   "Video renderer could not flush all queued frames cleanly");
+    }
 }
 
 void video_renderer_hls_ready() {

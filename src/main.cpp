@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "appidentity.h"
 
 #include <QApplication>
 #include <QDir>
@@ -82,7 +83,7 @@ static int runRuntimeSelfTest(const QString &appPath) {
     }
 
     if (passed) {
-        fprintf(stdout, "SELF-TEST OK: UxPlay Studio runtime bundle is complete\n");
+        fprintf(stdout, "SELF-TEST OK: UxPlay Studio Classic runtime bundle is complete\n");
         return 0;
     }
     return 2;
@@ -100,8 +101,8 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("inspirezuza"));
     app.setOrganizationDomain(QStringLiteral("github.com/inspirezuza"));
-    app.setApplicationName(QStringLiteral("UxPlay Studio"));
-    app.setApplicationDisplayName(QStringLiteral("UxPlay Studio"));
+    app.setApplicationName(QStringLiteral(UXPLAY_CLASSIC_APPLICATION_NAME));
+    app.setApplicationDisplayName(QStringLiteral(UXPLAY_CLASSIC_DISPLAY_NAME));
     app.setApplicationVersion(QStringLiteral(UXPLAY_STUDIO_VERSION));
     app.setWindowIcon(QIcon(QDir(QApplication::applicationDirPath())
                                 .filePath(QStringLiteral("resources/icon.ico"))));
@@ -134,9 +135,9 @@ int main(int argc, char *argv[]) {
     app.setQuitOnLastWindowClosed(false);
 
 #ifdef Q_OS_WIN
-    HANDLE singleInstance = CreateMutexW(nullptr, TRUE, L"Local\\UxPlayStudio.SingleInstance");
+    HANDLE singleInstance = CreateMutexW(nullptr, TRUE, UXPLAY_CLASSIC_MUTEX_NAME);
     if (singleInstance && GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (HWND existing = FindWindowW(nullptr, L"UxPlay Studio")) {
+        if (HWND existing = FindWindowW(nullptr, L"UxPlay Studio Classic")) {
             ShowWindow(existing, SW_RESTORE);
             SetForegroundWindow(existing);
         }

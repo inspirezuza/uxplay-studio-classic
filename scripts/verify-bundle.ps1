@@ -105,7 +105,7 @@ try {
 
     & (Join-Path $stage "uxplay-studio.exe") --self-test
     if ($LASTEXITCODE -ne 0) {
-        throw "UxPlay Studio runtime self-test failed with exit code $LASTEXITCODE"
+        throw "UxPlay Studio Classic runtime self-test failed with exit code $LASTEXITCODE"
     }
 }
 finally {

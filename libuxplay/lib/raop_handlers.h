@@ -270,7 +270,8 @@ raop_handler_pairpinstart(raop_conn_t *conn,
     if (raop->callbacks.display_pin) {
          raop->callbacks.display_pin(raop->callbacks.cls, pin);
     }
-    logger_log(raop->logger, LOGGER_INFO, "*** CLIENT MUST NOW ENTER PIN = \"%s\" AS AIRPLAY PASSWORD", pin);
+    logger_log(raop->logger, LOGGER_INFO,
+               "*** CLIENT MUST NOW ENTER THE DISPLAYED AIRPLAY PIN");
 }
 
 static void

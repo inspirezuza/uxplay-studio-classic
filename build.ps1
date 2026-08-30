@@ -329,6 +329,9 @@ function Write-BuildManifest {
     $beaconPython = Get-BeaconPython
     $gstInspect = Join-Path $runtimeBin "gst-inspect-1.0.exe"
     $qmake = Join-Path $runtimeBin "qmake6.exe"
+    $gstreamerVersion = (& $gstInspect --version |
+        Where-Object { $_ -match '^GStreamer\s+' } |
+        Select-Object -First 1)
 
     $packageVersions = @()
     $pacmanOutput = & $pacman -Q
@@ -348,7 +351,7 @@ function Write-BuildManifest {
         cmake = (& $cmake --version | Select-Object -First 1)
         msys2Python = (& $python --version 2>&1)
         beaconPython = (& $beaconPython --version 2>&1)
-        gstreamer = (& $gstInspect --version | Select-Object -Last 1)
+        gstreamer = $(if ($gstreamerVersion) { $gstreamerVersion } else { "unknown" })
         qt = $(if (Test-Path -LiteralPath $qmake) {
             (& $qmake -query QT_VERSION)
         } else {
@@ -549,12 +552,21 @@ function Ensure-Wix {
                 "-acceptEula", "wix7"
             )
     }
+    if (-not ($extensions -match "WixToolset\.Firewall\.wixext")) {
+        Invoke-Native `
+            -FilePath $dotnetCommand.Source `
+            -Arguments @(
+                "wix", "extension", "add",
+                "WixToolset.Firewall.wixext/7.0.0",
+                "-acceptEula", "wix7"
+            )
+    }
 
 }
 
 function Build-Artifacts {
     New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
-    $zip = Join-Path $artifactDir "uxplay-studio-$Architecture-portable.zip"
+    $zip = Join-Path $artifactDir "uxplay-studio-classic-$Architecture-portable.zip"
     if (Test-Path -LiteralPath $zip) {
         Remove-Item -LiteralPath $zip -Force
     }
@@ -566,7 +578,7 @@ function Build-Artifacts {
     if (-not $SkipInstaller) {
         Ensure-Wix
         $dotnet = (Get-Command dotnet.exe -ErrorAction Stop).Source
-        $msi = Join-Path $artifactDir "uxplay-studio-$Architecture.msi"
+        $msi = Join-Path $artifactDir "uxplay-studio-classic-$Architecture.msi"
         $wixPdb = [IO.Path]::ChangeExtension($msi, ".wixpdb")
         if (Test-Path -LiteralPath $wixPdb) {
             Remove-Item -LiteralPath $wixPdb -Force
@@ -580,7 +592,8 @@ function Build-Artifacts {
                 "-arch", $architectureConfig.WixArchitecture,
                 "-out", $msi,
                 "-pdbtype", "none",
-                "-ext", "WixToolset.UI.wixext"
+                "-ext", "WixToolset.UI.wixext",
+                "-ext", "WixToolset.Firewall.wixext"
             )
         Invoke-Native `
             -FilePath $dotnet `

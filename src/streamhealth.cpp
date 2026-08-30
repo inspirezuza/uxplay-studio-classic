@@ -81,6 +81,13 @@ StreamHealthMonitor::Action StreamHealthMonitor::tick(qint64 nowMs) {
         m_restartIssued = true;
         return Action::RestartReceiver;
     }
+    if (m_mirroring && !m_locked && !m_devicePaused && !m_restoring &&
+        !m_deviceResuming && !m_restartIssued && m_lastFrameMs >= 0 &&
+        nowMs - m_lastFrameMs >= StaleFrameThresholdMs) {
+        m_restoring = true;
+        m_resumeStartedMs = nowMs;
+        return Action::RefreshRenderer;
+    }
     return Action::None;
 }
 

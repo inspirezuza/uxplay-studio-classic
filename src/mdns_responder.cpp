@@ -8,6 +8,22 @@
 
 namespace mdns
 {
+static constexpr DWORD ProcessTimeoutMs = 120000;
+
+static int waitForProcess(HANDLE process)
+{
+    const DWORD waitResult = WaitForSingleObject(process, ProcessTimeoutMs);
+    if (waitResult != WAIT_OBJECT_0) {
+        if (waitResult == WAIT_TIMEOUT) {
+            TerminateProcess(process, 3);
+            WaitForSingleObject(process, 5000);
+        }
+        return 3;
+    }
+    DWORD exitCode = 0;
+    return GetExitCodeProcess(process, &exitCode) && exitCode == 0 ? 0 : 2;
+}
+
 static std::wstring getProcessExeDir()
 {
     wchar_t buf[MAX_PATH];
@@ -49,15 +65,10 @@ static int launchMdnsResponder(const std::wstring& dir,
     );
 
     if (ok) {
-        WaitForSingleObject(pi.hProcess, INFINITE);
-
-        DWORD exitCode = 0;
-        GetExitCodeProcess(pi.hProcess, &exitCode);
-
+        const int result = waitForProcess(pi.hProcess);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
-
-        return exitCode == 0 ? 0 : 2;
+        return result;
     }
 
     DWORD err = GetLastError();
@@ -84,14 +95,9 @@ static int launchMdnsResponder(const std::wstring& dir,
     }
 
     if (sei.hProcess) {
-        WaitForSingleObject(sei.hProcess, INFINITE);
-
-        DWORD exitCode = 0;
-        GetExitCodeProcess(sei.hProcess, &exitCode);
-
+        const int result = waitForProcess(sei.hProcess);
         CloseHandle(sei.hProcess);
-
-        return exitCode == 0 ? 0 : 2;
+        return result;
     }
 
     return 0;

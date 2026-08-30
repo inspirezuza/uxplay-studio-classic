@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping improve UxPlay Studio.
+Thank you for helping improve UxPlay Studio Classic.
 
 ## Before opening an issue
 

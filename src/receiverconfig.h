@@ -11,7 +11,7 @@ enum class QualityProfile {
 };
 
 struct ReceiverConfig {
-    QString receiverName = QStringLiteral("UxPlay Studio");
+    QString receiverName = QStringLiteral("UxPlay Classic");
     QualityProfile quality = QualityProfile::LowLatency1080p60;
     bool pinEnabled = false;
     QString pin = QStringLiteral("2468");
@@ -21,6 +21,7 @@ struct ReceiverConfig {
 
     QString validationError() const;
     QStringList uxplayArguments(const QString &bleStatusPath = {}) const;
+    QStringList diagnosticArguments() const;
     QString qualityLabel() const;
     bool usesLowLatencyPipeline() const;
 };
@@ -28,5 +29,5 @@ struct ReceiverConfig {
 class SettingsStore {
 public:
     static ReceiverConfig load();
-    static void save(const ReceiverConfig &config);
+    static bool save(const ReceiverConfig &config);
 };

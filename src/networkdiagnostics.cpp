@@ -5,11 +5,11 @@
 #include <QNetworkAddressEntry>
 #include <QNetworkInterface>
 #include <QOperatingSystemVersion>
-#include <QProcess>
 #include <QSysInfo>
 #include <QTextStream>
 #include <QtGlobal>
 #include <gst/gst.h>
+#include <algorithm>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -17,17 +17,54 @@
 #endif
 
 QString NetworkDiagnostics::primaryAddress() {
+    struct Candidate {
+        int score;
+        QString address;
+    };
+    QList<Candidate> candidates;
     for (const QNetworkInterface &networkInterface : QNetworkInterface::allInterfaces()) {
         const auto flags = networkInterface.flags();
         if (!flags.testFlag(QNetworkInterface::IsUp) ||
-            flags.testFlag(QNetworkInterface::IsLoopBack)) {
+            !flags.testFlag(QNetworkInterface::IsRunning) ||
+            flags.testFlag(QNetworkInterface::IsLoopBack) ||
+            flags.testFlag(QNetworkInterface::IsPointToPoint)) {
             continue;
+        }
+        int score = 0;
+        if (networkInterface.type() == QNetworkInterface::Wifi) score += 200;
+        if (networkInterface.type() == QNetworkInterface::Ethernet) score += 100;
+        const QString label = networkInterface.humanReadableName().toLower() + QLatin1Char(' ') +
+                              networkInterface.name().toLower();
+        const QStringList virtualMarkers {
+            QStringLiteral("virtual"), QStringLiteral("vethernet"),
+            QStringLiteral("hyper-v"), QStringLiteral("wsl"),
+            QStringLiteral("docker"), QStringLiteral("vmware"),
+            QStringLiteral("virtualbox"), QStringLiteral("tailscale"),
+            QStringLiteral("zerotier"), QStringLiteral("tunnel"),
+            QStringLiteral("vpn")
+        };
+        for (const QString &marker : virtualMarkers) {
+            if (label.contains(marker)) score -= 500;
         }
         for (const QNetworkAddressEntry &entry : networkInterface.addressEntries()) {
             if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol && !entry.ip().isLoopback()) {
-                return entry.ip().toString();
+                const quint32 ip = entry.ip().toIPv4Address();
+                int addressScore = score;
+                if ((ip & 0xff000000U) == 0x0a000000U ||
+                    (ip & 0xfff00000U) == 0xac100000U ||
+                    (ip & 0xffff0000U) == 0xc0a80000U) {
+                    addressScore += 20;
+                }
+                candidates.append({addressScore, entry.ip().toString()});
             }
         }
+    }
+    if (!candidates.isEmpty()) {
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const Candidate &left, const Candidate &right) {
+                      return left.score > right.score;
+                  });
+        return candidates.constFirst().address;
     }
     return QStringLiteral("No active IPv4 address");
 }
@@ -57,7 +94,7 @@ bool NetworkDiagnostics::bonjourServiceAvailable() {
 QString NetworkDiagnostics::report(const ReceiverConfig &config, quintptr videoWindow) {
     QString output;
     QTextStream stream(&output);
-    stream << "UxPlay Studio diagnostics\n";
+    stream << "UxPlay Studio Classic diagnostics\n";
     stream << "Generated: " << QDateTime::currentDateTime().toString(Qt::ISODate) << "\n\n";
     stream << "Application\n";
     stream << "  Version: " << QCoreApplication::applicationVersion() << "\n";
@@ -95,26 +132,6 @@ QString NetworkDiagnostics::report(const ReceiverConfig &config, quintptr videoW
         }
     }
 
-#ifdef Q_OS_WIN
-    QProcess wlan;
-    wlan.start(QStringLiteral("netsh"), {QStringLiteral("wlan"), QStringLiteral("show"),
-                                         QStringLiteral("interfaces")});
-    if (wlan.waitForFinished(1500)) {
-        const QString text = QString::fromLocal8Bit(wlan.readAllStandardOutput());
-        stream << "\nWi-Fi (netsh)\n";
-        const QStringList lines = text.split('\n');
-        for (const QString &line : lines) {
-            const QString trimmed = line.trimmed();
-            if (trimmed.startsWith(QStringLiteral("State"), Qt::CaseInsensitive) ||
-                trimmed.startsWith(QStringLiteral("SSID"), Qt::CaseInsensitive) ||
-                trimmed.startsWith(QStringLiteral("Signal"), Qt::CaseInsensitive) ||
-                trimmed.startsWith(QStringLiteral("Channel"), Qt::CaseInsensitive)) {
-                stream << "  " << trimmed << "\n";
-            }
-        }
-    }
-#endif
-
-    stream << "\nEngine arguments\n  " << config.uxplayArguments().join(' ') << "\n";
+    stream << "\nEngine arguments\n  " << config.diagnosticArguments().join(' ') << "\n";
     return output;
 }

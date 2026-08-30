@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(UxPlayStudio VERSION 1.1.3 LANGUAGES C CXX)
+project(UxPlayStudioClassic VERSION 1.1.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 COMPONENTS Core Widgets Network Test REQUIRED)
+find_package(Qt6 COMPONENTS Concurrent Core Widgets Network Test REQUIRED)
 
 # UxPlay is vendored so the embedded-renderer API and app always build from
 # one reproducible source tree.
@@ -32,6 +32,7 @@ add_executable(uxplay-studio WIN32
 )
 
 target_link_libraries(uxplay-studio PRIVATE
+    Qt6::Concurrent
     Qt6::Core
     Qt6::Widgets
     Qt6::Network
@@ -45,7 +46,7 @@ target_compile_definitions(uxplay-studio PRIVATE
     UXPLAY_STUDIO_VERSION="${PROJECT_VERSION}"
 )
 if(WIN32)
-    target_link_libraries(uxplay-studio PRIVATE Wtsapi32)
+    target_link_libraries(uxplay-studio PRIVATE Crypt32 Wtsapi32)
 endif()
 
 enable_testing()
@@ -59,6 +60,9 @@ add_executable(test-receiverconfig tests/test_receiverconfig.cpp src/receivercon
 target_link_libraries(test-receiverconfig PRIVATE Qt6::Core Qt6::Test)
 target_include_directories(test-receiverconfig PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME receiverconfig COMMAND test-receiverconfig)
+if(WIN32)
+    target_link_libraries(test-receiverconfig PRIVATE Crypt32)
+endif()
 
 add_executable(test-videosurface tests/test_videosurface.cpp src/videosurface.cpp)
 target_link_libraries(test-videosurface PRIVATE Qt6::Core Qt6::Widgets Qt6::Test)
@@ -86,6 +90,7 @@ add_executable(test-mainwindow
     ${UXPLAY_STUDIO_CORE_SOURCES}
 )
 target_link_libraries(test-mainwindow PRIVATE
+    Qt6::Concurrent
     Qt6::Core
     Qt6::Widgets
     Qt6::Network
@@ -100,6 +105,6 @@ target_compile_definitions(test-mainwindow PRIVATE
     UXPLAY_STUDIO_VERSION="${PROJECT_VERSION}"
 )
 if(WIN32)
-    target_link_libraries(test-mainwindow PRIVATE Wtsapi32)
+    target_link_libraries(test-mainwindow PRIVATE Crypt32 Wtsapi32)
 endif()
 add_test(NAME mainwindow COMMAND test-mainwindow)

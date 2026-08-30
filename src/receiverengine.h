@@ -16,6 +16,7 @@ public:
 
     ReceiverState state() const;
     bool isRunning() const;
+    bool isActive() const;
     void start(const ReceiverConfig &config, quintptr videoWindow, const QString &bleStatusPath);
     void stop();
     void restart(const ReceiverConfig &config, quintptr videoWindow, const QString &bleStatusPath);
@@ -31,7 +32,7 @@ private:
     void launchWorker();
     void handleEvent(const ReceiverEvent &event);
     void handleWorkerExit(int exitCode);
-    void handleWorkerFinished();
+    void handleWorkerFinished(AirPlayWorker *worker);
     void transitionTo(ReceiverState next);
 
     QPointer<AirPlayWorker> m_worker;

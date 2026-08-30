@@ -3,6 +3,7 @@
 #include "uxplay_api.h"
 
 #include <QTimer>
+#include <QDebug>
 #include <algorithm>
 
 ReceiverEngine::ReceiverEngine(QObject *parent) : QObject(parent) {
@@ -12,8 +13,14 @@ ReceiverEngine::ReceiverEngine(QObject *parent) : QObject(parent) {
 ReceiverEngine::~ReceiverEngine() {
     m_userStopping = true;
     if (m_worker && m_worker->isRunning()) {
-        m_worker->stopAirplay();
-        m_worker->wait(3000);
+        AirPlayWorker *worker = m_worker.data();
+        worker->stopAirplay();
+        if (!worker->wait(5000)) {
+            qWarning() << "Receiver worker did not stop gracefully; terminating during shutdown";
+            worker->requestInterruption();
+            worker->terminate();
+            worker->wait();
+        }
     }
 }
 
@@ -23,6 +30,10 @@ ReceiverState ReceiverEngine::state() const {
 
 bool ReceiverEngine::isRunning() const {
     return m_worker && m_worker->isRunning();
+}
+
+bool ReceiverEngine::isActive() const {
+    return m_restartRequested || (!m_userStopping && state() != ReceiverState::Stopped);
 }
 
 void ReceiverEngine::start(const ReceiverConfig &config, quintptr videoWindow,
@@ -80,14 +91,20 @@ void ReceiverEngine::launchWorker() {
     auto *worker = new AirPlayWorker(this);
     m_worker = worker;
     worker->configure(m_config.uxplayArguments(m_bleStatusPath), m_videoWindow);
-    connect(worker, &AirPlayWorker::receiverEvent, this, &ReceiverEngine::handleEvent,
-            Qt::QueuedConnection);
-    connect(worker, &AirPlayWorker::videoFrameDecoded,
-            this, &ReceiverEngine::videoFrameDecoded, Qt::QueuedConnection);
-    connect(worker, &AirPlayWorker::engineExited, this, &ReceiverEngine::handleWorkerExit,
-            Qt::QueuedConnection);
-    connect(worker, &QThread::finished, this, &ReceiverEngine::handleWorkerFinished,
-            Qt::QueuedConnection);
+    connect(worker, &AirPlayWorker::receiverEvent, this,
+            [this, worker](const ReceiverEvent &event) {
+                if (m_worker == worker) handleEvent(event);
+            }, Qt::QueuedConnection);
+    connect(worker, &AirPlayWorker::videoFrameDecoded, this,
+            [this, worker]() {
+                if (m_worker == worker) emit videoFrameDecoded();
+            }, Qt::QueuedConnection);
+    connect(worker, &AirPlayWorker::engineExited, this,
+            [this, worker](int exitCode) {
+                if (m_worker == worker) handleWorkerExit(exitCode);
+            }, Qt::QueuedConnection);
+    connect(worker, &QThread::finished, this,
+            [this, worker]() { handleWorkerFinished(worker); }, Qt::QueuedConnection);
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     worker->start();
 }
@@ -130,7 +147,10 @@ void ReceiverEngine::handleWorkerExit(int exitCode) {
     transitionTo(ReceiverState::Error);
 }
 
-void ReceiverEngine::handleWorkerFinished() {
+void ReceiverEngine::handleWorkerFinished(AirPlayWorker *worker) {
+    if (m_worker != worker) {
+        return;
+    }
     m_worker = nullptr;
     if (m_restartRequested) {
         m_restartRequested = false;

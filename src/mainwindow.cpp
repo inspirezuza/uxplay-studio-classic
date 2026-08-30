@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include "airplayworker.h"
+#include "appidentity.h"
 #include "mdns_responder.hpp"
 #include "networkdiagnostics.h"
 #include "receiverengine.h"
@@ -18,6 +19,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -39,6 +41,7 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -143,7 +146,7 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::setupUi() {
-    setWindowTitle(QStringLiteral("UxPlay Studio"));
+    setWindowTitle(QStringLiteral(UXPLAY_CLASSIC_DISPLAY_NAME));
     setMinimumSize(960, 640);
     resize(1240, 780);
 
@@ -412,7 +415,7 @@ QWidget *MainWindow::createSettingsPage() {
         QStringLiteral("This is the name shown in iPad Screen Mirroring."), receiverCard));
     m_receiverNameEdit = new QLineEdit(receiverCard);
     m_receiverNameEdit->setMaxLength(48);
-    m_receiverNameEdit->setPlaceholderText(QStringLiteral("UxPlay Studio"));
+    m_receiverNameEdit->setPlaceholderText(QStringLiteral("UxPlay Classic"));
     receiverLayout->addWidget(m_receiverNameEdit);
     receiverLayout->addSpacing(8);
     receiverLayout->addWidget(mutedLabel(QStringLiteral("QUALITY PROFILE"), receiverCard));
@@ -440,6 +443,7 @@ QWidget *MainWindow::createSettingsPage() {
     m_pinEnabledCheck = new QCheckBox(QStringLiteral("Require a four-digit AirPlay PIN"), securityCard);
     securityLayout->addWidget(m_pinEnabledCheck);
     m_pinEdit = new QLineEdit(securityCard);
+    m_pinEdit->setEchoMode(QLineEdit::Password);
     m_pinEdit->setMaxLength(4);
     m_pinEdit->setValidator(new QRegularExpressionValidator(
         QRegularExpression(QStringLiteral("[0-9]{4}")), m_pinEdit));
@@ -453,7 +457,8 @@ QWidget *MainWindow::createSettingsPage() {
     appLayout->setContentsMargins(22, 22, 22, 22);
     appLayout->addWidget(new QLabel(QStringLiteral("App behavior"), appCard));
     m_bluetoothCheck = new QCheckBox(QStringLiteral("Enable Bluetooth discovery fallback"), appCard);
-    m_autostartCheck = new QCheckBox(QStringLiteral("Start UxPlay Studio when I sign in"), appCard);
+    m_autostartCheck = new QCheckBox(
+        QStringLiteral("Start UxPlay Studio Classic when I sign in"), appCard);
     m_notificationsCheck = new QCheckBox(QStringLiteral("Show connection notifications"), appCard);
     appLayout->addWidget(m_bluetoothCheck);
     appLayout->addWidget(m_autostartCheck);
@@ -518,9 +523,10 @@ void MainWindow::setupTray() {
     if (m_tray->icon().isNull()) {
         m_tray->setIcon(style()->standardIcon(QStyle::SP_ComputerIcon));
     }
-    m_tray->setToolTip(QStringLiteral("UxPlay Studio"));
+    m_tray->setToolTip(QStringLiteral(UXPLAY_CLASSIC_DISPLAY_NAME));
     auto *menu = new QMenu(this);
-    menu->addAction(QStringLiteral("Open UxPlay Studio"), this, &MainWindow::showFromTray);
+    menu->addAction(QStringLiteral("Open UxPlay Studio Classic"),
+                    this, &MainWindow::showFromTray);
     m_trayReceiverAction = menu->addAction(QStringLiteral("Start receiver"), this,
                                             &MainWindow::toggleReceiver);
     menu->addAction(QStringLiteral("Restart receiver"), this, &MainWindow::restartReceiver);
@@ -542,7 +548,16 @@ void MainWindow::startReceiver() {
         return;
     }
     if (!ensureBonjourAvailable()) {
-        handleStateChanged(ReceiverState::Error);
+        if (m_bonjourInstallPending) {
+            return;
+        }
+        m_statusBadge->setText(QStringLiteral("Receiver unavailable"));
+        m_sessionState->setText(QStringLiteral("Receiver unavailable"));
+        m_reconnectButton->setEnabled(false);
+        m_receiverToggle->setText(QStringLiteral("Start receiver"));
+        if (m_trayReceiverAction) {
+            m_trayReceiverAction->setText(QStringLiteral("Start receiver"));
+        }
         m_videoSurface->setPlaceholderText(
             QStringLiteral("Bonjour is not available"),
             QStringLiteral("Open Diagnostics for discovery details, then start the receiver again."));
@@ -585,7 +600,7 @@ void MainWindow::handleStateChanged(ReceiverState state) {
     m_statusBadge->setStyleSheet(QStringLiteral(
         "QLabel { color: %1; background: %1; background-color: rgba(255,255,255,0.06);"
         " border: 1px solid %1; border-radius: 12px; padding: 5px 10px; }").arg(color));
-    const bool running = state != ReceiverState::Stopped;
+    const bool running = m_engine && m_engine->isActive();
     m_reconnectButton->setEnabled(running);
     m_receiverToggle->setText(running ? QStringLiteral("Stop receiver")
                                       : QStringLiteral("Start receiver"));
@@ -602,6 +617,8 @@ void MainWindow::handleStateChanged(ReceiverState state) {
     }
     switch (state) {
     case ReceiverState::Stopped:
+        m_deviceName->setText(QStringLiteral("—"));
+        m_deviceModel->setText(QStringLiteral("—"));
         m_videoSurface->setPlaceholderText(QStringLiteral("Receiver is stopped"),
                                            QStringLiteral("Select Start receiver when you are ready."));
         break;
@@ -627,6 +644,8 @@ void MainWindow::handleStateChanged(ReceiverState state) {
         if (!m_sessionElapsed.isValid()) m_sessionElapsed.start();
         break;
     case ReceiverState::Error:
+        m_deviceName->setText(QStringLiteral("—"));
+        m_deviceModel->setText(QStringLiteral("—"));
         m_videoSurface->setPlaceholderText(QStringLiteral("Receiver needs attention"),
                                            QStringLiteral("Open Diagnostics or restart the receiver."));
         break;
@@ -649,7 +668,7 @@ void MainWindow::handleReceiverEvent(const ReceiverEvent &event) {
                                   : m_config.qualityLabel());
         if (m_config.notifications && m_tray) {
             m_tray->showMessage(QStringLiteral("Screen sharing started"),
-                                QStringLiteral("%1 is now mirroring inside UxPlay Studio.")
+                                QStringLiteral("%1 is now mirroring inside UxPlay Studio Classic.")
                                     .arg(m_deviceName->text()),
                                 QSystemTrayIcon::Information, 3000);
         }
@@ -658,6 +677,8 @@ void MainWindow::handleReceiverEvent(const ReceiverEvent &event) {
         m_sessionElapsed.invalidate();
         m_duration->setText(QStringLiteral("00:00"));
         m_resolution->setText(QStringLiteral("—"));
+        m_deviceName->setText(QStringLiteral("—"));
+        m_deviceModel->setText(QStringLiteral("—"));
     } else if (type == UXPLAY_EVENT_PIN_REQUIRED) {
         category = QStringLiteral("Security");
         m_sessionState->setText(QStringLiteral("Enter PIN %1 on your device").arg(event.message));
@@ -682,8 +703,10 @@ void MainWindow::handleReceiverEvent(const ReceiverEvent &event) {
     } else if (type == UXPLAY_EVENT_ERROR) {
         category = QStringLiteral("Error");
     }
-    appendActivity(category, event.message.isEmpty() ? receiverStateLabel(m_engine->state())
-                                                      : event.message);
+    const QString activityMessage = type == UXPLAY_EVENT_PIN_REQUIRED
+        ? QStringLiteral("A connecting device requested the AirPlay PIN.")
+        : (event.message.isEmpty() ? receiverStateLabel(m_engine->state()) : event.message);
+    appendActivity(category, activityMessage);
 }
 
 void MainWindow::handleVideoFrameDecoded() {
@@ -717,7 +740,7 @@ void MainWindow::handleSessionLocked() {
     m_videoSurface->setStreaming(false);
     m_videoSurface->setPlaceholderText(
         QStringLiteral("PC session locked"),
-        QStringLiteral("Video output is paused. UxPlay Studio will restore it after unlock."));
+        QStringLiteral("Video output is paused. UxPlay Studio Classic will restore it after unlock."));
     appendActivity(QStringLiteral("Recovery"),
                    QStringLiteral("Windows was locked; video output is paused."));
     updateStreamHealth();
@@ -791,7 +814,7 @@ void MainWindow::updateStreamHealth() {
         color = QStringLiteral("#f6c85f");
         break;
     case StreamHealthMonitor::Health::Restoring:
-        text = QStringLiteral("Restoring video after unlock…");
+        text = QStringLiteral("Refreshing the embedded video renderer…");
         color = QStringLiteral("#6c8cff");
         break;
     case StreamHealthMonitor::Health::DeviceResuming:
@@ -834,7 +857,7 @@ void MainWindow::updateStreamHealth() {
             badgeText = QStringLiteral("Device sleeping");
             break;
         case StreamHealthMonitor::Health::Restoring:
-            sessionText = QStringLiteral("Restoring video output");
+            sessionText = QStringLiteral("Refreshing video output");
             badgeText = QStringLiteral("Restoring video");
             break;
         case StreamHealthMonitor::Health::DeviceResuming:
@@ -912,16 +935,24 @@ void MainWindow::saveSettings() {
         m_settingsFeedback->setStyleSheet(QStringLiteral("color: #ff6b7a;"));
         return;
     }
+    if (!SettingsStore::save(updated)) {
+        m_settingsFeedback->setText(QStringLiteral("Settings could not be saved."));
+        m_settingsFeedback->setStyleSheet(QStringLiteral("color: #ff6b7a;"));
+        appendActivity(QStringLiteral("Error"), QStringLiteral("Settings could not be saved."));
+        return;
+    }
+    const bool restartNeeded = m_engine->isActive();
     m_config = updated;
-    SettingsStore::save(m_config);
     setAutostart(m_config.autostart);
     m_sidebarReceiver->setText(m_config.receiverName);
     updateSecuritySummary();
     refreshDiagnostics();
-    m_settingsFeedback->setText(QStringLiteral("Saved. Receiver restarted with the new settings."));
+    m_settingsFeedback->setText(restartNeeded
+        ? QStringLiteral("Saved. Receiver restarted with the new settings.")
+        : QStringLiteral("Settings saved."));
     m_settingsFeedback->setStyleSheet(QStringLiteral("color: #38d996;"));
     appendActivity(QStringLiteral("Settings"), QStringLiteral("Receiver settings were updated."));
-    if (m_engine->isRunning()) {
+    if (restartNeeded) {
         restartReceiver();
     }
 }
@@ -963,18 +994,39 @@ void MainWindow::startBluetoothBeacon() {
                        QStringLiteral("Bluetooth helper is not present in this development build."));
         return;
     }
-    m_beacon = new QProcess(this);
-    m_beacon->setProcessChannelMode(QProcess::MergedChannels);
+    if (m_beacon) {
+        m_beacon->deleteLater();
+        m_beacon = nullptr;
+    }
+    auto *beacon = new QProcess(this);
+    m_beacon = beacon;
+    beacon->setProcessChannelMode(QProcess::MergedChannels);
 #ifdef Q_OS_WIN
-    m_beacon->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *arguments) {
+    beacon->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *arguments) {
         arguments->flags |= CREATE_NO_WINDOW;
     });
 #endif
-    connect(m_beacon, &QProcess::readyRead, this, [this]() {
-        const QString text = QString::fromLocal8Bit(m_beacon->readAll()).trimmed();
+    connect(beacon, &QProcess::readyRead, this, [this, beacon]() {
+        const QString text = QString::fromLocal8Bit(beacon->readAll()).trimmed();
         if (!text.isEmpty()) appendActivity(QStringLiteral("Bluetooth"), text);
     });
-    m_beacon->start(executable, {QStringLiteral("--path"), bleStatusPath()});
+    connect(beacon, &QProcess::errorOccurred, this, [this, beacon](QProcess::ProcessError) {
+        if (m_beacon == beacon) {
+            appendActivity(QStringLiteral("Bluetooth"),
+                           QStringLiteral("Bluetooth discovery helper failed to start."));
+        }
+    });
+    connect(beacon, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
+            this, [this, beacon](int exitCode, QProcess::ExitStatus) {
+        if (m_beacon != beacon) return;
+        m_beacon = nullptr;
+        if (!m_quitting && exitCode != 0) {
+            appendActivity(QStringLiteral("Bluetooth"),
+                           QStringLiteral("Bluetooth discovery helper stopped unexpectedly."));
+        }
+        beacon->deleteLater();
+    });
+    beacon->start(executable, {QStringLiteral("--path"), bleStatusPath()});
 }
 
 void MainWindow::stopBluetoothBeacon() {
@@ -1003,8 +1055,37 @@ bool MainWindow::ensureBonjourAvailable() {
     if (answer != QMessageBox::Yes) {
         return false;
     }
-    const int result = mdns::MdnsResponder::install();
-    return result == 0 && NetworkDiagnostics::bonjourServiceAvailable();
+    m_bonjourInstallPending = true;
+    m_receiverToggle->setEnabled(false);
+    m_videoSurface->setPlaceholderText(
+        QStringLiteral("Installing Bonjour Service…"),
+        QStringLiteral("Complete the Windows administrator prompt. The receiver will start automatically."));
+    auto *watcher = new QFutureWatcher<int>(this);
+    connect(watcher, &QFutureWatcher<int>::finished, this, [this, watcher]() {
+        const int result = watcher->result();
+        watcher->deleteLater();
+        m_bonjourInstallPending = false;
+        m_receiverToggle->setEnabled(true);
+        if (result == 0 && NetworkDiagnostics::bonjourServiceAvailable()) {
+            appendActivity(QStringLiteral("Receiver"),
+                           QStringLiteral("Bonjour Service was installed successfully."));
+            QTimer::singleShot(0, this, &MainWindow::startReceiver);
+            return;
+        }
+        m_videoSurface->setPlaceholderText(
+            QStringLiteral("Bonjour installation failed"),
+            QStringLiteral("Open Diagnostics for details, then try starting the receiver again."));
+        appendActivity(QStringLiteral("Error"),
+                       QStringLiteral("Bonjour Service could not be installed."));
+    });
+    watcher->setFuture(QtConcurrent::run([]() {
+        try {
+            return mdns::MdnsResponder::install();
+        } catch (...) {
+            return 1;
+        }
+    }));
+    return false;
 }
 
 bool MainWindow::autostartEnabled() const {
@@ -1012,7 +1093,7 @@ bool MainWindow::autostartEnabled() const {
     QSettings registry(QStringLiteral(
         "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
         QSettings::NativeFormat);
-    return registry.contains(QStringLiteral("UxPlayStudio"));
+    return registry.contains(QStringLiteral(UXPLAY_CLASSIC_AUTOSTART_KEY));
 #else
     return false;
 #endif
@@ -1024,11 +1105,11 @@ void MainWindow::setAutostart(bool enabled) {
         "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
         QSettings::NativeFormat);
     if (enabled) {
-        registry.setValue(QStringLiteral("UxPlayStudio"),
+        registry.setValue(QStringLiteral(UXPLAY_CLASSIC_AUTOSTART_KEY),
                           QStringLiteral("\"%1\"").arg(QDir::toNativeSeparators(
                               QApplication::applicationFilePath())));
     } else {
-        registry.remove(QStringLiteral("UxPlayStudio"));
+        registry.remove(QStringLiteral(UXPLAY_CLASSIC_AUTOSTART_KEY));
     }
 #else
     Q_UNUSED(enabled)
@@ -1130,7 +1211,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     hide();
     event->ignore();
     if (!m_closeHintShown) {
-        m_tray->showMessage(QStringLiteral("UxPlay Studio is still ready"),
+        m_tray->showMessage(QStringLiteral("UxPlay Studio Classic is still ready"),
                             QStringLiteral("Use the tray icon to reopen or quit the app."),
                             QSystemTrayIcon::Information, 3000);
         m_closeHintShown = true;

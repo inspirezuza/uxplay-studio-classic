@@ -1,15 +1,17 @@
 <p align="center">
-  <img src="docs/uxplay-studio-icon.png" width="128" alt="UxPlay Studio icon">
+  <img src="docs/uxplay-studio-icon.png" width="128" alt="UxPlay Studio Classic icon">
 </p>
 
-# UxPlay Studio
+# UxPlay Studio Classic
 
 Modern, single-window AirPlay screen mirroring for Windows.
 
-UxPlay Studio keeps the receiver, live video, connection status, settings, activity log, and diagnostics in one native Windows app. The mirrored screen is rendered directly into the app through GStreamer's D3D11 video overlay—there is no separate playback window to chase around the desktop.
+UxPlay Studio Classic is a focused Windows AirPlay receiver. It keeps live video, connection status, settings, activity, and diagnostics in one native window. The mirrored screen is rendered directly through GStreamer's D3D11 video overlay—there is no separate playback window.
+
+Classic intentionally does not include recording, scenes, layers, or creator tooling. Those belong in the separate UxPlay Studio application; this repository prioritizes receiver correctness, recovery, low latency, and predictable packaging.
 
 > [!NOTE]
-> UxPlay Studio is an independent open-source project built on [UxPlay](https://github.com/FDH2/UxPlay) and [uxplay-windows](https://github.com/leapbtw/uxplay-windows). It is not affiliated with or endorsed by Apple Inc.
+> UxPlay Studio Classic is an independent open-source project built on [UxPlay](https://github.com/FDH2/UxPlay) and [uxplay-windows](https://github.com/leapbtw/uxplay-windows). It is not affiliated with or endorsed by Apple Inc.
 
 ## Highlights
 
@@ -28,16 +30,16 @@ UxPlay Studio keeps the receiver, live video, connection status, settings, activ
 
 ## Download
 
-Download the latest portable ZIP from [Releases](https://github.com/inspirezuza/uxplay-studio/releases). Extract it and run `uxplay-studio.exe`.
+Download the latest Classic portable ZIP from [Releases](https://github.com/inspirezuza/uxplay-studio-classic/releases). Extract it and run `uxplay-studio.exe`.
 
 Windows may display a SmartScreen warning because community builds are not code-signed. The complete source and reproducible build workflow are available in this repository.
 
 ## Use
 
 1. Connect the Windows PC and iPhone or iPad to the same Wi-Fi network.
-2. Start UxPlay Studio and wait for **Ready to mirror**.
+2. Start UxPlay Studio Classic and wait for **Ready to mirror**.
 3. Open Control Center on the Apple device.
-4. Select **Screen Mirroring**, then select the receiver name shown by UxPlay Studio.
+4. Select **Screen Mirroring**, then select the receiver name shown by UxPlay Studio Classic.
 
 Some managed, hotel, dorm, or guest Wi-Fi networks block multicast DNS or isolate clients. In that case use a network that permits device-to-device traffic, or enable the Bluetooth discovery fallback. A hotspot is not required when normal Wi-Fi permits discovery and local traffic.
 
@@ -52,8 +54,8 @@ Requirements:
 - .NET 8 only when building the MSI
 
 ```powershell
-git clone https://github.com/inspirezuza/uxplay-studio.git
-cd uxplay-studio
+git clone https://github.com/inspirezuza/uxplay-studio-classic.git
+cd uxplay-studio-classic
 .\build.ps1 bootstrap -Architecture x64
 .\build.ps1 package -Architecture x64 -SkipInstaller
 ```
@@ -79,7 +81,7 @@ Qt MainWindow
 
 ## Privacy and security
 
-UxPlay Studio operates locally. It does not upload screen content, activity, or diagnostics. On a shared network, enable the four-digit AirPlay PIN in Settings. Diagnostics intentionally exclude the PIN.
+UxPlay Studio Classic operates locally. It does not upload screen content, activity, or diagnostics. On a shared network, enable the four-digit AirPlay PIN in Settings. Diagnostics and activity logs intentionally exclude the PIN, and the saved PIN is protected with Windows DPAPI.
 
 ## Contributing
 
@@ -87,4 +89,4 @@ Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## Credits and license
 
-UxPlay Studio is licensed under the [GNU General Public License v3.0 or later](LICENSE). It contains a vendored, modified copy of UxPlay; upstream attribution and the exact source revision are documented in [NOTICE.md](NOTICE.md) and `libuxplay/UPSTREAM_COMMIT`.
+UxPlay Studio Classic is licensed under the [GNU General Public License v3.0 or later](LICENSE). It contains a vendored, modified copy of UxPlay; upstream attribution and the exact source revision are documented in [NOTICE.md](NOTICE.md) and `libuxplay/UPSTREAM_COMMIT`.

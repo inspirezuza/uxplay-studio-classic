@@ -91,6 +91,7 @@ private:
     bool m_fullscreen = false;
     bool m_cursorOverride = false;
     bool m_closeHintShown = false;
+    bool m_bonjourInstallPending = false;
     QByteArray m_geometryBeforeFullscreen;
     Qt::WindowStates m_windowStateBeforeFullscreen;
 

@@ -1651,7 +1651,7 @@ static void parse_arguments (int argc, char *argv[]) {
             if (i < argc - 1 && *argv[i+1] != '-') {
                 unsigned int n = 9999;
                 if (!get_value(argv[++i], &n)) {
-                    fprintf(stderr, "invalid \"-pin %s\"; -pin nnnn : max nnnn=9999, (4 digits)\n", argv[i]);
+                    fprintf(stderr, "invalid PIN; -pin nnnn requires exactly four digits\n");
                     exit(1);
                 }
                 pin = n + 10000;
@@ -2244,7 +2244,7 @@ extern "C" void display_pin(void *cls, char *pin) {
     int spacing = 3;
     char *image = create_pin_display(pin, margin, spacing);
     if (!image) {
-        LOGE("create_pin_display could not create pin image, pin = %s", pin);
+        LOGE("create_pin_display could not create the PIN image");
     } else {
         LOGI("%s\n",image);     
         free (image);
